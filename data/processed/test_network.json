@@ -1,0 +1,151 @@
+{
+  "trains": {
+    "T12001": {
+      "id": "T12001",
+      "name": "Rajdhani Express",
+      "type": "rajdhani",
+      "route": [
+        "STN001",
+        "STN003",
+        "STN004"
+      ],
+      "current_position": 0.0,
+      "speed": 0.0,
+      "delay": 0.0
+    },
+    "T12951": {
+      "id": "T12951",
+      "name": "Mumbai Rajdhani",
+      "type": "rajdhani",
+      "route": [
+        "STN004",
+        "STN003",
+        "STN001"
+      ],
+      "current_position": 0.0,
+      "speed": 0.0,
+      "delay": 0.0
+    },
+    "T19019": {
+      "id": "T19019",
+      "name": "Dehradun Express",
+      "type": "mail_express",
+      "route": [
+        "STN001",
+        "STN002",
+        "STN003",
+        "STN004"
+      ],
+      "current_position": 0.0,
+      "speed": 0.0,
+      "delay": 0.0
+    },
+    "F50001": {
+      "id": "F50001",
+      "name": "Container Express",
+      "type": "freight",
+      "route": [
+        "STN001",
+        "STN004"
+      ],
+      "current_position": 0.0,
+      "speed": 0.0,
+      "delay": 0.0
+    },
+    "P95001": {
+      "id": "P95001",
+      "name": "Local Passenger",
+      "type": "passenger",
+      "route": [
+        "STN001",
+        "STN002",
+        "STN003",
+        "STN004"
+      ],
+      "current_position": 0.0,
+      "speed": 0.0,
+      "delay": 0.0
+    }
+  },
+  "stations": {
+    "STN001": {
+      "id": "STN001",
+      "name": "Mumbai Central",
+      "position": 0.0,
+      "num_platforms": 6,
+      "platform_lengths": [
+        400,
+        400,
+        400,
+        400,
+        350,
+        350
+      ]
+    },
+    "STN002": {
+      "id": "STN002",
+      "name": "Andheri",
+      "position": 15.0,
+      "num_platforms": 4,
+      "platform_lengths": [
+        400,
+        400,
+        350,
+        300
+      ]
+    },
+    "STN003": {
+      "id": "STN003",
+      "name": "Borivali",
+      "position": 30.0,
+      "num_platforms": 4,
+      "platform_lengths": [
+        400,
+        400,
+        350,
+        300
+      ]
+    },
+    "STN004": {
+      "id": "STN004",
+      "name": "Virar",
+      "position": 60.0,
+      "num_platforms": 3,
+      "platform_lengths": [
+        400,
+        350,
+        300
+      ]
+    }
+  },
+  "track_segments": {
+    "TRK001": {
+      "id": "TRK001",
+      "start_position": 0.0,
+      "end_position": 15.0,
+      "max_speed": 100.0,
+      "is_single_line": false
+    },
+    "TRK002": {
+      "id": "TRK002",
+      "start_position": 15.0,
+      "end_position": 30.0,
+      "max_speed": 120.0,
+      "is_single_line": false
+    },
+    "TRK003": {
+      "id": "TRK003",
+      "start_position": 30.0,
+      "end_position": 45.0,
+      "max_speed": 110.0,
+      "is_single_line": true
+    },
+    "TRK004": {
+      "id": "TRK004",
+      "start_position": 45.0,
+      "end_position": 60.0,
+      "max_speed": 100.0,
+      "is_single_line": false
+    }
+  }
+}

@@ -1,0 +1,5 @@
+id,start_position,end_position,max_speed,gradient,curvature,is_single_line
+TRK001,0.0,15.0,100.0,0.5,0.0,False
+TRK002,15.0,30.0,120.0,-0.2,5.0,False
+TRK003,30.0,45.0,110.0,0.0,2.0,True
+TRK004,45.0,60.0,100.0,-1.0,0.0,False

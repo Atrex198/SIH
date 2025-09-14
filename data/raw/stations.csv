@@ -1,0 +1,5 @@
+id,name,position_km,num_platforms,platform_lengths_json,dwell_time_avg,is_crossing_station
+STN001,Mumbai Central,0.0,6,"[400, 400, 400, 400, 350, 350]",2.0,False
+STN002,Andheri,15.0,4,"[400, 400, 350, 300]",1.5,False
+STN003,Borivali,30.0,4,"[400, 400, 350, 300]",2.0,True
+STN004,Virar,60.0,3,"[400, 350, 300]",3.0,False

@@ -1,0 +1,6 @@
+train_id,name,type,route_json,schedule_json,max_speed
+T12001,Rajdhani Express,rajdhani,"[""STN001"", ""STN003"", ""STN004""]","{""STN001"": 0.0, ""STN003"": 25.0, ""STN004"": 55.0}",130.0
+T12951,Mumbai Rajdhani,rajdhani,"[""STN004"", ""STN003"", ""STN001""]","{""STN004"": 0.0, ""STN003"": 30.0, ""STN001"": 60.0}",130.0
+T19019,Dehradun Express,mail_express,"[""STN001"", ""STN002"", ""STN003"", ""STN004""]","{""STN001"": 10.0, ""STN002"": 25.0, ""STN003"": 45.0, ""STN004"": 75.0}",110.0
+F50001,Container Express,freight,"[""STN001"", ""STN004""]","{""STN001"": 5.0, ""STN004"": 90.0}",75.0
+P95001,Local Passenger,passenger,"[""STN001"", ""STN002"", ""STN003"", ""STN004""]","{""STN001"": 0.0, ""STN002"": 20.0, ""STN003"": 40.0, ""STN004"": 80.0}",90.0
