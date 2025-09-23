@@ -20,7 +20,7 @@ from enum import Enum
 import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from models.railway_network import RailwayNetwork, Train, Station, TrackSegment, TrainType
+from .railway_network import RailwayNetwork, Train, Station, TrackSegment, TrainType
 
 
 class NodeType(Enum):
@@ -430,7 +430,9 @@ class RailwayGraphBuilder:
                 min(train.delay / 60.0, 5.0),     # Normalize delay (cap at 5 hours)
                 train.get_priority_score() / 100.0, # Normalize priority (0-1)
                 train.length / 1000.0,            # Normalize length (convert m to km)
-                list(TrainType).index(train.train_type) / len(TrainType)  # Type encoding
+                # Type encoding - handle missing types gracefully
+                (list(TrainType).index(train.train_type) / len(TrainType) 
+                 if train.train_type in TrainType else 0.0)
             ]
             train_features.append(features)
         
