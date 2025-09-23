@@ -1,0 +1,47 @@
+{
+  "standard_evaluation": {
+    "avg_reward": -1000.0,
+    "std_reward": 0.0,
+    "avg_steps": 1.0,
+    "avg_safety_violations": 0.0,
+    "avg_delay": 0.0,
+    "avg_throughput": 0.0,
+    "success_rate": 0.0,
+    "episode_rewards": [
+      -1000.0,
+      -1000.0,
+      -1000.0,
+      -1000.0,
+      -1000.0
+    ]
+  },
+  "benchmark_results": {
+    "agent_performance": {
+      "avg_reward": -1000.0,
+      "std_reward": 0.0,
+      "avg_steps": 1.0,
+      "avg_safety_violations": 0.0,
+      "avg_delay": 0.0,
+      "avg_throughput": 0.0,
+      "success_rate": 0.0,
+      "episode_rewards": [
+        -1000.0,
+        -1000.0,
+        -1000.0,
+        -1000.0,
+        -1000.0
+      ]
+    },
+    "baseline_avg_reward": -1000.0,
+    "improvement_percentage": 0.0,
+    "statistical_significance": {
+      "t_statistic": NaN,
+      "p_value": NaN,
+      "significant": "False"
+    }
+  },
+  "configuration": {
+    "episodes": 5,
+    "scenario": "standard"
+  }
+}
