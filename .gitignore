@@ -1,2 +1,3 @@
-# Only exclude virtual environment - everything else should be tracked
+# Exclude virtual environment and Python cache only
 venv/
+__pycache__/
