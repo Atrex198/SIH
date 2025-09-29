@@ -976,138 +976,163 @@ DASHBOARD_TEMPLATE = '''
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Railway AI Control Dashboard</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #ffffff;
+            color: #1a1a1a;
+            line-height: 1.6;
+            font-size: 14px;
         }
         
         .dashboard-container {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 20px;
+            max-width: 100%;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
         }
         
         .header {
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(10px);
-            border-radius: 15px;
-            padding: 20px;
-            margin-bottom: 20px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            background: #ffffff;
+            border-bottom: 1px solid #e6e9ec;
+            padding: 16px 24px;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
         }
         
         .header-content h1 {
-            color: #2c3e50;
-            font-size: 2.5em;
-            margin-bottom: 10px;
+            color: #1a1a1a;
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 2px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
         
         .header-content p {
-            color: #7f8c8d;
-            font-size: 1.1em;
+            color: #6b7280;
+            font-size: 14px;
+            font-weight: 400;
         }
         
         .simulation-controls {
             display: flex;
-            gap: 10px;
+            gap: 12px;
             align-items: center;
         }
         
         .control-btn {
-            padding: 12px 24px;
+            padding: 10px 20px;
             border: none;
-            border-radius: 8px;
-            font-size: 16px;
-            font-weight: 600;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
             cursor: pointer;
-            transition: all 0.3s ease;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
         }
         
         .start-btn {
-            background: linear-gradient(135deg, #28a745, #20c997);
+            background: #059669;
             color: white;
         }
         
-        .start-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 16px rgba(40, 167, 69, 0.4);
+        .start-btn:hover:not(:disabled) {
+            background: #047857;
+            transform: translateY(-1px);
+        }
+        
+        .start-btn:disabled {
+            background: #d1d5db;
+            cursor: not-allowed;
         }
         
         .stop-btn {
-            background: linear-gradient(135deg, #dc3545, #e74c3c);
+            background: #dc2626;
             color: white;
         }
         
-        .stop-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 16px rgba(220, 53, 69, 0.4);
+        .stop-btn:hover:not(:disabled) {
+            background: #b91c1c;
+            transform: translateY(-1px);
+        }
+        
+        .stop-btn:disabled {
+            background: #d1d5db;
+            cursor: not-allowed;
         }
         
         .status-indicator {
-            padding: 8px 16px;
-            border-radius: 20px;
-            font-weight: 600;
-            font-size: 14px;
+            padding: 6px 14px;
+            border-radius: 16px;
+            font-weight: 500;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
         }
         
         .status-running {
-            background: #d4edda;
-            color: #155724;
+            background: #dcfce7;
+            color: #16a34a;
+            border: 1px solid #bbf7d0;
         }
         
         .status-stopped {
-            background: #f8d7da;
-            color: #721c24;
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
         }
         
         .tabs {
             display: flex;
-            background: rgba(255, 255, 255, 0.1);
-            backdrop-filter: blur(10px);
-            border-radius: 15px;
-            padding: 5px;
-            margin-bottom: 20px;
+            background: #ffffff;
+            border-bottom: 1px solid #e6e9ec;
+            padding: 0 24px;
         }
         
         .tab {
-            flex: 1;
-            text-align: center;
-            padding: 15px 20px;
-            border-radius: 10px;
+            padding: 16px 24px;
             background: transparent;
-            color: white;
+            color: #6b7280;
             border: none;
             cursor: pointer;
-            font-size: 16px;
+            font-size: 14px;
             font-weight: 500;
-            transition: all 0.3s ease;
+            transition: all 0.2s ease;
+            border-bottom: 2px solid transparent;
+            white-space: nowrap;
+        }
+        
+        .tab:hover {
+            color: #374151;
+            background: #f9fafb;
         }
         
         .tab.active {
-            background: rgba(255, 255, 255, 0.2);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            color: #1a1a1a;
+            border-bottom-color: #059669;
+            background: transparent;
         }
         
         .tab-content {
             display: none;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(10px);
-            border-radius: 15px;
-            padding: 20px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-            min-height: 600px;
+            background: #ffffff;
+            padding: 24px;
+            min-height: calc(100vh - 160px);
         }
         
         .tab-content.active {
@@ -1117,13 +1142,18 @@ DASHBOARD_TEMPLATE = '''
         /* Live Tab Styles */
         .map-container {
             position: relative;
+            height: calc(100vh - 240px);
+            min-height: 650px;
+            background: #ffffff;
+            border: 1px solid #e6e9ec;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-top: 16px;
         }
         
         #mapContainer {
-            height: 500px;
-            border-radius: 10px;
-            overflow: hidden;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            height: 100%;
+            width: 100%;
             transition: all 0.3s ease;
         }
         
@@ -1133,32 +1163,34 @@ DASHBOARD_TEMPLATE = '''
             left: 0;
             width: 100vw !important;
             height: 100vh !important;
-            z-index: 9999;
+            z-index: 10000;
             border-radius: 0;
+            border: none;
         }
         
         .fullscreen-btn {
             position: absolute;
-            top: 10px;
-            right: 10px;
-            z-index: 1000;
-            background: white;
-            border: none;
-            border-radius: 4px;
-            width: 34px;
-            height: 34px;
+            top: 12px;
+            right: 12px;
+            z-index: 1001;
+            background: #ffffff;
+            border: 1px solid #e6e9ec;
+            border-radius: 6px;
+            width: 36px;
+            height: 36px;
             cursor: pointer;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             transition: all 0.2s ease;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #333;
+            color: #374151;
         }
         
         .fullscreen-btn:hover {
-            background: #f8f9fa;
+            background: #f9fafb;
             transform: scale(1.05);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.15);
         }
         
         .fullscreen-btn:active {
@@ -1167,29 +1199,37 @@ DASHBOARD_TEMPLATE = '''
         
         .live-stats {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 20px;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 16px;
+            margin-bottom: 8px;
         }
         
         .stat-card {
-            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-            color: white;
+            background: #ffffff;
+            color: #1a1a1a;
             padding: 20px;
-            border-radius: 10px;
+            border-radius: 8px;
             text-align: center;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e6e9ec;
+            transition: all 0.2s ease;
+        }
+        
+        .stat-card:hover {
+            border-color: #059669;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
         }
         
         .stat-value {
-            font-size: 2.5em;
-            font-weight: bold;
-            margin-bottom: 5px;
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 4px;
+            color: #1a1a1a;
         }
         
         .stat-label {
-            opacity: 0.9;
-            font-size: 0.9em;
+            color: #6b7280;
+            font-size: 13px;
+            font-weight: 500;
         }
         
         /* Authentic Railway Station Markers */
@@ -1215,172 +1255,389 @@ DASHBOARD_TEMPLATE = '''
         }
         
         .station-card {
-            background: white;
-            border-radius: 10px;
+            background: #ffffff;
+            border-radius: 8px;
             padding: 20px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-            border-left: 4px solid #3498db;
+            border: 1px solid #e6e9ec;
+            transition: all 0.2s ease;
+        }
+        
+        .station-card:hover {
+            border-color: #059669;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
         }
         
         .station-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 15px;
+            margin-bottom: 16px;
         }
         
         .station-name {
-            font-size: 1.3em;
-            font-weight: bold;
-            color: #2c3e50;
+            font-size: 18px;
+            font-weight: 600;
+            color: #1a1a1a;
         }
         
         .station-code {
-            background: #3498db;
+            background: #059669;
             color: white;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 0.8em;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 500;
         }
         
         .station-info {
-            margin: 10px 0;
-            color: #666;
-            font-size: 0.9em;
+            margin: 12px 0;
+            color: #6b7280;
+            font-size: 14px;
         }
         
         .upcoming-trains {
-            margin-top: 15px;
+            margin-top: 16px;
+        }
+        
+        .upcoming-trains > strong {
+            color: #1a1a1a;
+            font-size: 14px;
+            font-weight: 600;
         }
         
         .train-entry {
-            background: #f8f9fa;
+            background: #f9fafb;
             padding: 12px;
-            margin: 5px 0;
-            border-radius: 5px;
-            border-left: 3px solid #28a745;
-            font-size: 0.9em;
+            margin: 8px 0;
+            border-radius: 6px;
+            border-left: 3px solid #059669;
+            font-size: 13px;
+            line-height: 1.5;
         }
         
         .train-entry.delayed {
-            border-left-color: #dc3545;
+            border-left-color: #dc2626;
+            background: #fef2f2;
         }
         
         .train-entry strong {
-            color: #2c3e50;
+            color: #1a1a1a;
+            font-weight: 600;
         }
         
         /* Graph Tab Styles */
         .train-selector {
-            margin-bottom: 20px;
+            margin-bottom: 24px;
             display: flex;
-            gap: 15px;
+            gap: 16px;
             align-items: center;
+            flex-wrap: wrap;
         }
         
         .train-selector select {
-            padding: 10px;
-            border-radius: 5px;
-            border: 1px solid #ddd;
-            font-size: 16px;
+            padding: 10px 12px;
+            border-radius: 6px;
+            border: 1px solid #e6e9ec;
+            font-size: 14px;
             width: 100%;
             max-width: 400px;
+            background: #ffffff;
+            color: #1a1a1a;
+        }
+        
+        .train-selector select:focus {
+            outline: none;
+            border-color: #059669;
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
         }
         
         .charts-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-            gap: 20px;
-            margin-top: 20px;
+            gap: 24px;
+            margin-top: 24px;
         }
         
         .chart-container {
-            background: white;
-            padding: 20px;
-            border-radius: 10px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            background: #ffffff;
+            padding: 24px;
+            border-radius: 8px;
+            border: 1px solid #e6e9ec;
+            transition: all 0.2s ease;
+        }
+        
+        .chart-container:hover {
+            border-color: #059669;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
         }
         
         .chart-container h3 {
-            color: #2c3e50;
-            margin-bottom: 15px;
+            color: #1a1a1a;
+            margin-bottom: 16px;
+            font-size: 18px;
+            font-weight: 600;
         }
         
         .train-info-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 10px;
-            margin-bottom: 15px;
+            gap: 12px;
+            margin-bottom: 20px;
         }
         
         .train-info-item {
-            padding: 8px 12px;
-            background: #f8f9fa;
-            border-radius: 5px;
-            border-left: 3px solid #3498db;
+            padding: 12px 16px;
+            background: #f9fafb;
+            border-radius: 6px;
+            border-left: 3px solid #059669;
+            font-size: 13px;
+        }
+        
+        .train-info-item strong {
+            color: #1a1a1a;
+            font-weight: 600;
         }
         
         .search-input {
             width: 100%;
             max-width: 400px;
-            padding: 12px;
-            border-radius: 8px;
-            border: 1px solid #ddd;
-            font-size: 16px;
-            margin-bottom: 20px;
+            padding: 12px 16px;
+            border-radius: 6px;
+            border: 1px solid #e6e9ec;
+            font-size: 14px;
+            margin-bottom: 24px;
+            background: #ffffff;
+            color: #1a1a1a;
+        }
+        
+        .search-input:focus {
+            outline: none;
+            border-color: #059669;
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+        }
+        
+        .search-input::placeholder {
+            color: #9ca3af;
         }
         
         .refresh-btn {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #059669;
             color: white;
             border: none;
-            padding: 12px 24px;
-            border-radius: 8px;
+            padding: 10px 20px;
+            border-radius: 6px;
             cursor: pointer;
-            font-size: 16px;
-            transition: transform 0.2s;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
         }
         
         .refresh-btn:hover {
-            transform: translateY(-2px);
+            background: #047857;
+            transform: translateY(-1px);
         }
         
         .loading {
             text-align: center;
-            padding: 40px;
-            color: #7f8c8d;
+            padding: 60px 20px;
+            color: #6b7280;
+            font-size: 16px;
         }
         
         .no-data {
             text-align: center;
-            padding: 40px;
-            color: #7f8c8d;
+            padding: 60px 20px;
+            color: #6b7280;
             font-style: italic;
+            font-size: 16px;
         }
         
         .alert {
-            padding: 15px;
-            margin: 15px 0;
-            border-radius: 8px;
+            padding: 12px 16px;
+            margin: 16px 24px;
+            border-radius: 6px;
             font-weight: 500;
+            font-size: 14px;
         }
         
         .alert-info {
-            background: #d1ecf1;
-            color: #0c5460;
-            border: 1px solid #bee5eb;
+            background: #eff6ff;
+            color: #1e40af;
+            border: 1px solid #bfdbfe;
         }
         
         .alert-success {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
+            background: #f0fdf4;
+            color: #16a34a;
+            border: 1px solid #bbf7d0;
         }
         
         .alert-danger {
-            background: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f1b0b7;
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
+        }
+        
+        /* Tab content headers */
+        .tab-content h2 {
+            color: #1a1a1a;
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .header {
+                flex-direction: column;
+                gap: 16px;
+                text-align: center;
+                padding: 12px 16px;
+            }
+            
+            .header-content h1 {
+                font-size: 20px;
+            }
+            
+            .header-content p {
+                font-size: 13px;
+            }
+            
+            .simulation-controls {
+                justify-content: center;
+                flex-wrap: wrap;
+            }
+            
+            .control-btn {
+                padding: 8px 16px;
+                font-size: 13px;
+            }
+            
+            .tabs {
+                padding: 0 12px;
+                overflow-x: auto;
+            }
+            
+            .tab {
+                padding: 12px 16px;
+                min-width: 100px;
+                font-size: 13px;
+            }
+            
+            .tab-content {
+                padding: 16px;
+            }
+            
+            .live-stats {
+                grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+                gap: 12px;
+                margin-bottom: 12px;
+            }
+            
+            .stat-card {
+                padding: 16px 12px;
+            }
+            
+            .stat-value {
+                font-size: 24px;
+            }
+            
+            .stat-label {
+                font-size: 12px;
+            }
+            
+            .map-container {
+                height: calc(100vh - 260px);
+                min-height: 400px;
+                margin-top: 12px;
+            }
+            
+            .charts-grid {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+            
+            .train-info-grid {
+                grid-template-columns: 1fr;
+                gap: 8px;
+            }
+            
+            .station-grid {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+            
+            .train-selector {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+            }
+            
+            .train-selector select {
+                max-width: none;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .live-stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .map-container {
+                height: calc(100vh - 240px);
+                min-height: 350px;
+            }
+            
+            .header-content h1 {
+                font-size: 18px;
+            }
+            
+            .stat-value {
+                font-size: 20px;
+            }
+        }
+        
+        /* Animation for smooth transitions */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .tab-content.active {
+            animation: fadeIn 0.3s ease-out;
+        }
+        
+        /* Focus states for accessibility */
+        .control-btn:focus,
+        .tab:focus,
+        .refresh-btn:focus {
+            outline: 2px solid #059669;
+            outline-offset: 2px;
         }
     </style>
 </head>
@@ -1389,17 +1646,17 @@ DASHBOARD_TEMPLATE = '''
         <div class="header">
             <div class="header-content">
                 <h1>🚂 Railway AI Control Dashboard</h1>
-                <p>Real-time monitoring and analytics for AI-powered train traffic control system</p>
+                <p>Professional real-time monitoring and analytics for AI-powered train traffic control system</p>
             </div>
             <div class="simulation-controls">
                 <div id="status-indicator" class="status-indicator status-stopped">
                     ⚫ Simulation Stopped
                 </div>
                 <button id="start-btn" class="control-btn start-btn" onclick="startSimulation()">
-                    🚀 Start Simulation
+                    ▶️ Start Simulation
                 </button>
                 <button id="stop-btn" class="control-btn stop-btn" onclick="stopSimulation()">
-                    🛑 Stop Simulation
+                    ⏹️ Stop Simulation
                 </button>
             </div>
         </div>
@@ -1440,19 +1697,21 @@ DASHBOARD_TEMPLATE = '''
                     <div class="stat-label">Safety Score</div>
                 </div>
             </div>
-            <div id="mapContainer" class="map-container">
-                <button id="fullscreenBtn" class="fullscreen-btn" onclick="toggleFullscreen()" title="Toggle Fullscreen">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
-                    </svg>
-                </button>
+            <div class="map-container">
+                <div id="mapContainer">
+                    <button id="fullscreenBtn" class="fullscreen-btn" onclick="toggleFullscreen()" title="Toggle Fullscreen">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
         </div>
         
         <!-- Statistics Tab -->
         <div id="statistics" class="tab-content">
-            <h2>Station Statistics</h2>
-            <input type="text" class="search-input" id="station-search" placeholder="Search stations..." onkeyup="filterStations()">
+            <h2>📊 Station Statistics</h2>
+            <input type="text" class="search-input" id="station-search" placeholder="🔍 Search stations..." onkeyup="filterStations()">
             <button class="refresh-btn" onclick="refreshStations()">🔄 Refresh Stations</button>
             <div id="station-grid" class="station-grid">
                 <div class="loading">Loading station data...</div>
@@ -1461,7 +1720,7 @@ DASHBOARD_TEMPLATE = '''
         
         <!-- Graph Tab -->
         <div id="graph" class="tab-content">
-            <h2>Train Analytics</h2>
+            <h2>📈 Train Analytics</h2>
             <div class="train-selector">
                 <select id="train-select" onchange="loadTrainAnalytics()">
                     <option value="">Select a train...</option>
@@ -2173,19 +2432,22 @@ DASHBOARD_TEMPLATE = '''
                 // Exit fullscreen
                 mapContainer.classList.remove('fullscreen');
                 fullscreenBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
                     </svg>
                 `;
                 fullscreenBtn.title = "Enter Fullscreen";
                 
-                // Escape key listener
+                // Remove escape key listener
                 document.removeEventListener('keydown', handleEscape);
+                
+                // Show body scroll
+                document.body.style.overflow = 'auto';
             } else {
                 // Enter fullscreen
                 mapContainer.classList.add('fullscreen');
                 fullscreenBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/>
                     </svg>
                 `;
@@ -2193,6 +2455,9 @@ DASHBOARD_TEMPLATE = '''
                 
                 // Add escape key listener
                 document.addEventListener('keydown', handleEscape);
+                
+                // Hide body scroll when in fullscreen
+                document.body.style.overflow = 'hidden';
             }
             
             // Refresh map size after transition
@@ -2200,12 +2465,15 @@ DASHBOARD_TEMPLATE = '''
                 if (map) {
                     map.invalidateSize();
                 }
-            }, 300);
+            }, 350);
         }
         
         function handleEscape(event) {
             if (event.key === 'Escape') {
-                toggleFullscreen();
+                const mapContainer = document.getElementById('mapContainer');
+                if (mapContainer.classList.contains('fullscreen')) {
+                    toggleFullscreen();
+                }
             }
         }
     </script>
