@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Station Operations Center</title>
+    <style>
+        /* Station Tab Styles */
+        .station-dashboard {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .station-controls {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .station-controls-left, .station-controls-right {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .station-select {
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: 1px solid #cbd5e1;
+            min-width: 200px;
+        }
+
+        .station-detail-container {
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #ffffff;
+        }
+
+        .station-overview {
+            padding: 20px;
+            background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .station-metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .station-metric-card {
+            background: #ffffff;
+            border-radius: 6px;
+            padding: 12px;
+            text-align: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #1e293b;
+        }
+
+        .metric-label {
+            font-size: 12px;
+            color: #64748b;
+            margin-top: 4px;
+        }
+
+        .station-tabs {
+            display: flex;
+            background-color: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .station-tab {
+            padding: 12px 20px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            font-weight: 500;
+            color: #64748b;
+            transition: all 0.2s ease;
+            border-bottom: 2px solid transparent;
+        }
+
+        .station-tab:hover {
+            color: #334155;
+            background-color: #f1f5f9;
+        }
+
+        .station-tab.active {
+            color: #0f172a;
+            border-bottom-color: #3b82f6;
+        }
+
+        .station-tab-content {
+            display: none;
+            padding: 20px;
+        }
+
+        .station-tab-content.active {
+            display: block;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .schedule-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .platform-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .platform-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 12px;
+            position: relative;
+        }
+
+        .platform-card.occupied {
+            background: #e6fffa;
+            border-color: #99e1d9;
+        }
+    </style>
+</head>
+<body>
+    <div id="stations" class="tab-content">
+        <h2>Station Operations Center</h2>
+        <div class="station-dashboard">
+            <div class="station-controls">
+                <div class="station-controls-left">
+                    <select id="station-filter" class="station-select">
+                        <option value="">Select a station...</option>
+                    </select>
+                    <button class="control-btn" style="background-color: #3498db;" onclick="loadStationDetails()">🔍 View Station</button>
+                </div>
+                <div class="station-controls-right">
+                    <span id="station-train-count" style="margin-right: 10px;">Trains: 0</span>
+                    <button id="station-auto-refresh-btn" class="control-btn" style="background-color: #27ae60;" onclick="toggleStationAutoRefresh()">🔄 Auto Refresh: ON</button>
+                </div>
+            </div>
+            
+            <div class="station-detail-container">
+                <div class="station-overview">
+                    <div id="station-header">
+                        <h3>Select a station to view details</h3>
+                        <p>View comprehensive station operations including train schedule, platform utilization, and real-time events.</p>
+                    </div>
+                    <div id="station-metrics" class="station-metrics-grid" style="display: none;">
+                        <div class="station-metric-card">
+                            <div class="metric-value" id="station-platforms">0</div>
+                            <div class="metric-label">Platforms</div>
+                        </div>
+                        <div class="station-metric-card">
+                            <div class="metric-value" id="station-scheduled-trains">0</div>
+                            <div class="metric-label">Today's Trains</div>
+                        </div>
+                        <div class="station-metric-card">
+                            <div class="metric-value" id="station-current-trains">0</div>
+                            <div class="metric-label">Current Trains</div>
+                        </div>
+                        <div class="station-metric-card">
+                            <div class="metric-value" id="station-on-time">0%</div>
+                            <div class="metric-label">On-time %</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="station-tabs">
+                    <button class="station-tab active" onclick="showStationTab('station-schedule')">⏱️ Schedule</button>
+                    <button class="station-tab" onclick="showStationTab('station-platforms')">🚉 Platforms</button>
+                    <button class="station-tab" onclick="showStationTab('station-events')">📋 Events</button>
+                </div>
+                
+                <div id="station-schedule" class="station-tab-content active">
+                    <h4>Today's Train Schedule</h4>
+                    <div id="station-schedule-container" class="schedule-container">
+                        <p>Select a station to view schedule</p>
+                    </div>
+                </div>
+                
+                <div id="station-platforms" class="station-tab-content">
+                    <h4>Platform Utilization</h4>
+                    <div id="platform-utilization" class="platform-container">
+                        <p>Select a station to view platform utilization</p>
+                    </div>
+                </div>
+                
+                <div id="station-events" class="station-tab-content">
+                    <h4>Station Events Log</h4>
+                    <div class="log-stream" id="station-log-stream">
+                        <div class="log-entry info">
+                            <div class="log-time">--:--:--</div>
+                            <div class="log-content">
+                                <div class="log-header">🚉 Station Events</div>
+                                <div class="log-details">Select a station to view its event logs</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

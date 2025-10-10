@@ -1010,6 +1010,10 @@ class RealworldTrain:
         # Historical data
         self.speed_history = deque(maxlen=50)
         self.position_history = deque(maxlen=100)
+        self.delay_history = deque(maxlen=30)
+        
+        # Initialize with current data
+        self.update_history()
     
     def _classify_indian_train_type(self) -> str:
         """Classify train type based on Indian Railway categories"""
@@ -1042,10 +1046,6 @@ class RealworldTrain:
             'EMU': {'MAIN': 100, 'BRANCH': 80, 'YARD': 25}
         }
         return speed_limits.get(self.train_type, speed_limits['PASSENGER']).get(self.current_track_class, 60)
-        self.delay_history = deque(maxlen=30)
-        
-        # Initialize with current data
-        self.update_history()
     
     def get_current_position(self) -> Tuple[float, float]:
         """Get current geographical position based on actual route coordinates"""
@@ -1094,98 +1094,248 @@ class RealworldTrain:
         })
     
     def move(self):
-        """Enhanced train movement with Indian Railway operational rules"""
+        """Enhanced train movement with Indian Railway operational rules and real-time logging"""
+        
+        # Detailed logging for debugging train movement
+        old_status = self.status
+        old_position = self.position_index
+        old_speed = self.current_speed
         
         # Force activation for inactive trains
         if self.status not in ['MOVING', 'AT_STATION', 'EMERGENCY_STOP']:
             self.status = 'MOVING'
+            real_time_logger.log_train_event(
+                self.train_id, 'STATUS_CHANGE', 
+                f"Reactivated from {old_status} to MOVING", 'INFO'
+            )
             
         # Apply AI decisions more frequently for better control
-        if random.random() < 0.2:  # 20% chance of AI intervention
+        if random.random() < 0.3:  # 30% chance of AI intervention
             self.apply_ai_decision()
         
         # Update signal aspects and restrictions
         self._update_signal_aspects()
         
-        # Update based on status
+        # Enhanced movement logic with better track following
         if self.status == 'MOVING':
-            # Indian Railway movement rules
-            if self.route_coords and len(self.route_coords) > 1:
+            # Ensure train has valid route coordinates
+            if not self.route_coords or len(self.route_coords) < 2:
+                real_time_logger.log_train_event(
+                    self.train_id, 'ROUTE_ERROR', 
+                    f"No valid route coordinates, assigning emergency route", 'WARN'
+                )
+                self._assign_emergency_route()
+                return
                 
-                # Check signal compliance
-                if self.current_signal == 'RED':
-                    self.current_speed = max(0, self.current_speed * 0.1)  # Emergency stop
-                    self.status = 'EMERGENCY_STOP'
-                    return
-                elif self.current_signal == 'YELLOW':
-                    self.current_speed = min(30, self.current_speed)  # Speed restriction
+            # Check signal compliance with logging
+            if self.current_signal == 'RED':
+                real_time_logger.log_train_event(
+                    self.train_id, 'SIGNAL_STOP', 
+                    f"RED signal - Emergency stop from {self.current_speed:.1f} km/h", 'CRITICAL'
+                )
+                self.current_speed = max(0, self.current_speed * 0.1)
+                self.status = 'EMERGENCY_STOP'
+                return
+            elif self.current_signal == 'YELLOW':
+                if self.current_speed > 30:
+                    real_time_logger.log_train_event(
+                        self.train_id, 'SPEED_RESTRICTION', 
+                        f"YELLOW signal - Speed restriction to 30 km/h from {self.current_speed:.1f}", 'INFO'
+                    )
+                self.current_speed = min(30, self.current_speed)
                 
-                # Calculate movement based on speed and Indian Railway rules
-                speed_factor = min(self.current_speed / self.current_speed_limit, 1.0)
-                movement_probability = max(0.5, min(0.9, speed_factor))  # Higher movement probability
+            # Enhanced movement calculation with guaranteed progress
+            speed_factor = min(self.current_speed / max(1, self.current_speed_limit), 1.0)
+            
+            # Always ensure some movement for active trains
+            base_movement_chance = 0.85  # 85% base chance
+            movement_probability = max(base_movement_chance, speed_factor * 0.95)
+            
+            # Movement step size based on speed
+            movement_step = max(1, int(self.current_speed / 40))  # Faster trains move more positions
+            
+            if random.random() < movement_probability:
+                old_pos = self.position_index
                 
-                if random.random() < movement_probability:
-                    # Move position index based on direction
-                    self.position_index += self.direction
-                    
-                    # Handle route boundaries with Indian Railway protocols
-                    if self.position_index >= len(self.route_coords) - 1:
-                        self.position_index = len(self.route_coords) - 1
+                # Move position index based on direction with proper bounds checking
+                self.position_index += self.direction * movement_step
+                
+                # Enhanced boundary handling with proper turnaround logic
+                if self.position_index >= len(self.route_coords) - 1:
+                    self.position_index = len(self.route_coords) - 1
+                    if random.random() < 0.4:  # 40% chance to stop at terminus
+                        self.status = 'AT_STATION'
+                        self.next_station_distance = 0
+                        real_time_logger.log_train_event(
+                            self.train_id, 'STATION_ARRIVAL', 
+                            f"Arrived at terminus station", 'INFO'
+                        )
+                    else:
                         self.direction = -1  # Reverse direction
-                        if random.random() < 0.25:  # 25% chance to stop at terminus
-                            self.status = 'AT_STATION'
-                            self.next_station_distance = 0
-                    elif self.position_index <= 0:
-                        self.position_index = 0
-                        self.direction = 1  # Reverse direction
-                        if random.random() < 0.25:  # 25% chance to stop at terminus
-                            self.status = 'AT_STATION'
-                            self.next_station_distance = 0
-                    
-                    # Update progress and station distance
-                    self.progress = abs(self.position_index) / max(1, len(self.route_coords) - 1)
-                    self.next_station_distance = max(0, self.next_station_distance - (self.current_speed * 0.1))
+                        real_time_logger.log_train_event(
+                            self.train_id, 'DIRECTION_CHANGE', 
+                            f"Reversed direction at terminus", 'INFO'
+                        )
+                        
+                elif self.position_index <= 0:
+                    self.position_index = 0
+                    if random.random() < 0.4:  # 40% chance to stop at start
+                        self.status = 'AT_STATION'
+                        self.next_station_distance = 0
+                        real_time_logger.log_train_event(
+                            self.train_id, 'STATION_ARRIVAL', 
+                            f"Arrived at origin station", 'INFO'
+                        )
+                    else:
+                        self.direction = 1  # Forward direction
+                        real_time_logger.log_train_event(
+                            self.train_id, 'DIRECTION_CHANGE', 
+                            f"Reversed direction at origin", 'INFO'
+                        )
                 
-                # Station approach detection
-                if self.next_station_distance < 1000 and random.random() < 0.15:  # 15% chance approaching station
-                    self.status = 'AT_STATION'
-                    self.next_station_distance = random.uniform(2000, 8000)  # Reset to next station
+                # Update progress and log significant movement
+                self.progress = abs(self.position_index) / max(1, len(self.route_coords) - 1)
+                if abs(self.position_index - old_pos) > 0:
+                    real_time_logger.log_train_event(
+                        self.train_id, 'MOVEMENT', 
+                        f"Position {old_pos} → {self.position_index} (Progress: {self.progress:.1%})", 'INFO'
+                    )
+                
+                # Update distance to next station
+                self.next_station_distance = max(0, self.next_station_distance - (self.current_speed * 0.15))
+                
+            # Station approach detection with logging
+            if self.next_station_distance < 1000 and random.random() < 0.25:  # 25% chance approaching station
+                real_time_logger.log_train_event(
+                    self.train_id, 'STATION_APPROACH', 
+                    f"Approaching station (Distance: {self.next_station_distance:.0f}m)", 'INFO'
+                )
+                self.status = 'AT_STATION'
+                self.next_station_distance = random.uniform(3000, 10000)  # Reset to next station
                     
         elif self.status == 'AT_STATION':
-            # Indian Railway station operations - shorter stops for efficiency
+            # Enhanced station operations with logging
             station_dwell_time = self._get_station_dwell_time()
+            departure_probability = max(0.3, 0.8 / station_dwell_time)  # Higher base departure chance
             
-            if random.random() < (0.6 / station_dwell_time):  # Departure probability based on dwell time
+            if random.random() < departure_probability:
+                real_time_logger.log_train_event(
+                    self.train_id, 'STATION_DEPARTURE', 
+                    f"Departing station after {station_dwell_time:.1f} min dwell", 'INFO'
+                )
                 self.status = 'MOVING'
-                self.current_speed = min(self.max_speed, max(20, self.current_speed + random.randint(5, 15)))
+                # Smooth acceleration from station
+                departure_speed = min(self.max_speed, max(25, random.randint(30, 50)))
+                self.current_speed = departure_speed
                 
-                # Update passengers (some get off, some get on)
-                passenger_change = random.randint(-75, 100)  # More realistic passenger exchange
+                # Realistic passenger exchange with logging
+                passenger_change = random.randint(-100, 120)
                 total_capacity = sum(self.capacity.values())
+                old_passengers = self.current_passengers
                 self.current_passengers = max(0, min(total_capacity, self.current_passengers + passenger_change))
                 
+                if abs(passenger_change) > 20:
+                    real_time_logger.log_train_event(
+                        self.train_id, 'PASSENGER_EXCHANGE', 
+                        f"Passengers: {old_passengers} → {self.current_passengers} ({passenger_change:+d})", 'INFO'
+                    )
+                
         elif self.status == 'EMERGENCY_STOP':
-            # Recovery from emergency stop
-            if random.random() < 0.3:  # 30% chance to resume
+            # Enhanced recovery from emergency stop
+            if random.random() < 0.4:  # 40% chance to resume
+                real_time_logger.log_train_event(
+                    self.train_id, 'EMERGENCY_RECOVERY', 
+                    f"Resuming from emergency stop", 'INFO'
+                )
                 self.status = 'MOVING'
-                self.current_speed = 15  # Start slow after emergency
+                self.current_speed = 20  # Start slow after emergency
                 self.current_signal = 'YELLOW'  # Caution aspect
         
-        # Speed variations for realism with Indian Railway constraints
+        # Enhanced speed management with realistic variations
         if self.status == 'MOVING':
-            # Apply gradient effects
+            # Apply gradient effects with logging
             if self.current_gradient > 0.01:  # Uphill
-                self.current_speed = max(20, self.current_speed - random.uniform(1, 3))
+                speed_loss = random.uniform(1, 4)
+                self.current_speed = max(25, self.current_speed - speed_loss)
+                if speed_loss > 2:
+                    real_time_logger.log_train_event(
+                        self.train_id, 'GRADIENT_EFFECT', 
+                        f"Uphill gradient - Speed reduced by {speed_loss:.1f} km/h", 'INFO'
+                    )
             elif self.current_gradient < -0.01:  # Downhill
-                self.current_speed = min(self.current_speed_limit, self.current_speed + random.uniform(0.5, 2))
+                speed_gain = random.uniform(0.5, 3)
+                self.current_speed = min(self.current_speed_limit, self.current_speed + speed_gain)
+                if speed_gain > 1.5:
+                    real_time_logger.log_train_event(
+                        self.train_id, 'GRADIENT_EFFECT', 
+                        f"Downhill gradient - Speed increased by {speed_gain:.1f} km/h", 'INFO'
+                    )
             
-            # Random speed variations within limits
-            self.current_speed += random.uniform(-2, 2)
-            self.current_speed = max(0, min(self.current_speed_limit, self.current_speed))
+            # Random operational speed variations
+            speed_variation = random.uniform(-3, 3)
+            self.current_speed += speed_variation
+            
+            # Enhanced speed bounds enforcement
+            min_moving_speed = 15 if self.type != 'GOODS' else 10
+            self.current_speed = max(min_moving_speed, min(self.current_speed_limit, self.current_speed))
+        
+        # Enhanced movement logging with train object
+        if abs(self.position_index - old_position) > 0:
+            real_time_logger.log_train_event(
+                self.train_id, 'MOVEMENT', 
+                f"Position: {old_position} → {self.position_index} | Progress: {self.progress:.1%}"
+            )
+            # Also add to system log for debugging
+            real_time_logger.log_system_event(
+                'TRAIN_MOVEMENT', 
+                f"{self.train_number} {self.name} moved from {old_position} to {self.position_index}"
+            )
+        
+        # Log significant status or speed changes
+        if old_status != self.status:
+            real_time_logger.log_train_event(
+                self.train_id, 'STATUS_CHANGE', 
+                f"Status: {old_status} → {self.status}"
+            )
+            real_time_logger.log_system_event(
+                'TRAIN_STATUS', 
+                f"{self.train_number} {self.name} status changed: {old_status} → {self.status}"
+            )
+        
+        if abs(old_speed - self.current_speed) > 15:
+            real_time_logger.log_train_event(
+                self.train_id, 'SPEED_CHANGE', 
+                f"Speed: {old_speed:.1f} → {self.current_speed:.1f} km/h"
+            )
+            real_time_logger.log_system_event(
+                'TRAIN_SPEED', 
+                f"{self.train_number} {self.name} speed changed: {old_speed:.1f} → {self.current_speed:.1f} km/h"
+            )
         
         # Update historical data and timestamp
         self.last_updated = datetime.now()
         self.update_history()
+    
+    def _assign_emergency_route(self):
+        """Assign emergency route if train has no valid coordinates"""
+        if RAILWAY_NETWORK and len(RAILWAY_NETWORK) > 0:
+            # Assign a random track segment
+            self.route_coords = random.choice(RAILWAY_NETWORK)
+            self.position_index = random.randint(0, max(1, len(self.route_coords) - 10))
+            self.direction = random.choice([1, -1])
+            real_time_logger.log_train_event(
+                self.train_id, 'EMERGENCY_ROUTE', 
+                f"Assigned emergency route with {len(self.route_coords)} coordinates", 'WARN'
+            )
+        else:
+            # Create minimal route if no network available
+            self.route_coords = [[77.2090, 28.6139], [77.3090, 28.7139]]  # Delhi area fallback
+            self.position_index = 0
+            self.direction = 1
+            real_time_logger.log_train_event(
+                self.train_id, 'EMERGENCY_ROUTE', 
+                f"Assigned minimal fallback route", 'WARN'
+            )
     
     def _update_signal_aspects(self):
         """Update signal aspects based on track conditions"""
@@ -1505,11 +1655,200 @@ class DataManager:
             self.train_stats[train_id]['last_ai_decision'] = decision
             self.train_stats[train_id]['ai_interventions'] += 1
 
+# Real-time logging system
+class RealTimeLogger:
+    """Enhanced real-time logging system for live monitoring"""
+    
+    def __init__(self):
+        self.log_buffer = deque(maxlen=1000)  # Store last 1000 log entries
+        self.station_logs = defaultdict(lambda: deque(maxlen=50))
+        self.train_logs = defaultdict(lambda: deque(maxlen=100))
+        self.system_logs = deque(maxlen=200)
+        self.alert_logs = deque(maxlen=100)
+        self.performance_logs = deque(maxlen=500)
+        
+    def log_train_event(self, train_id: str, event_type: str, details: str, severity: str = "INFO"):
+        """Enhanced train-specific events logging with comprehensive details"""
+        timestamp = datetime.now().isoformat()
+        
+        # Get train object for enhanced logging
+        train_obj = simulation_state.get('trains', {}).get(train_id)
+        
+        log_entry = {
+            'timestamp': timestamp,
+            'type': 'TRAIN_EVENT',
+            'train_id': train_id,
+            'event_type': event_type,
+            'details': details,
+            'severity': severity
+        }
+        
+        # Add comprehensive train details if available
+        if train_obj:
+            origin, destination = train_obj.get_origin_destination()
+            lat, lon = train_obj.get_current_position()
+            
+            log_entry.update({
+                'train_details': {
+                    'number': train_obj.train_number,
+                    'name': train_obj.name,
+                    'type': train_obj.type,
+                    'origin': origin,
+                    'destination': destination,
+                    'current_speed': train_obj.current_speed,
+                    'max_speed': train_obj.max_speed,
+                    'status': train_obj.status,
+                    'position': {
+                        'index': train_obj.position_index,
+                        'total': len(train_obj.route_coords) if train_obj.route_coords else 0,
+                        'coordinates': {'lat': lat, 'lon': lon},
+                        'progress': train_obj.progress
+                    },
+                    'passengers': {
+                        'current': train_obj.current_passengers,
+                        'capacity': sum(train_obj.capacity.values()),
+                        'load_factor': train_obj.current_passengers / max(1, sum(train_obj.capacity.values()))
+                    },
+                    'operational': {
+                        'delay_minutes': train_obj.delay_minutes,
+                        'direction': 'Forward' if train_obj.direction > 0 else 'Reverse',
+                        'track_segment': getattr(train_obj, 'current_track_segment', 'Unknown'),
+                        'signal': train_obj.current_signal,
+                        'next_station_distance': train_obj.next_station_distance,
+                        'fuel_efficiency': train_obj.fuel_efficiency
+                    }
+                }
+            })
+        
+        self.train_logs[train_id].append(log_entry)
+        self.log_buffer.append(log_entry)
+        
+        # Enhanced console output for real-time monitoring
+        if train_obj:
+            enhanced_details = f"{train_obj.train_number} {train_obj.name} ({train_obj.type}) | {log_entry['train_details']['origin']} → {log_entry['train_details']['destination']} | {details}"
+            
+            # Add position and operational info for key events
+            if event_type in ['MOVEMENT', 'STATUS_CHANGE']:
+                enhanced_details += f" | Pos: {train_obj.position_index}/{len(train_obj.route_coords) if train_obj.route_coords else 0}"
+                enhanced_details += f" | Progress: {train_obj.progress:.1%}"
+                enhanced_details += f" | Speed: {train_obj.current_speed:.1f} km/h"
+                enhanced_details += f" | Passengers: {train_obj.current_passengers}"
+                if train_obj.delay_minutes > 0:
+                    enhanced_details += f" | Delay: {train_obj.delay_minutes:.1f}min"
+        else:
+            enhanced_details = f"{train_id} | {details}"
+        
+        # Color-coded console output
+        if severity in ['WARN', 'ERROR', 'CRITICAL']:
+            print(f"🚨 [{severity}] {enhanced_details}")
+        elif event_type == 'MOVEMENT':
+            print(f"🚂 MOVEMENT: {enhanced_details}")
+        elif event_type == 'STATUS_CHANGE':
+            print(f"📊 STATUS: {enhanced_details}")
+        elif event_type == 'SPEED_CHANGE':
+            print(f"⚡ SPEED: {enhanced_details}")
+        elif event_type == 'AI_DECISION':
+            print(f"🤖 AI: {enhanced_details}")
+        elif event_type == 'SIGNAL':
+            print(f"🚦 SIGNAL: {enhanced_details}")
+        else:
+            print(f"ℹ️ INFO: {enhanced_details}")
+    
+    def log_station_event(self, station_code: str, event_type: str, details: str, train_id: str = None):
+        """Log station-specific events"""
+        timestamp = datetime.now().isoformat()
+        log_entry = {
+            'timestamp': timestamp,
+            'type': 'STATION_EVENT',
+            'station_code': station_code,
+            'event_type': event_type,
+            'details': details,
+            'train_id': train_id
+        }
+        
+        self.station_logs[station_code].append(log_entry)
+        self.log_buffer.append(log_entry)
+        
+        print(f"🚉 STATION {station_code}: {event_type} - {details}")
+    
+    def log_system_event(self, event_type: str, details: str, severity: str = "INFO"):
+        """Log system-wide events"""
+        timestamp = datetime.now().isoformat()
+        log_entry = {
+            'timestamp': timestamp,
+            'type': 'SYSTEM_EVENT',
+            'event_type': event_type,
+            'details': details,
+            'severity': severity
+        }
+        
+        self.system_logs.append(log_entry)
+        self.log_buffer.append(log_entry)
+        
+        if severity in ['WARN', 'ERROR', 'CRITICAL']:
+            print(f"⚠️ [{severity}] SYSTEM: {event_type} - {details}")
+        else:
+            print(f"📊 SYSTEM: {event_type} - {details}")
+    
+    def log_alert(self, alert_type: str, message: str, severity: str = "HIGH", affected_trains: list = None):
+        """Log critical alerts"""
+        timestamp = datetime.now().isoformat()
+        log_entry = {
+            'timestamp': timestamp,
+            'type': 'ALERT',
+            'alert_type': alert_type,
+            'message': message,
+            'severity': severity,
+            'affected_trains': affected_trains or []
+        }
+        
+        self.alert_logs.append(log_entry)
+        self.log_buffer.append(log_entry)
+        
+        print(f"🚨 [{severity}] ALERT: {alert_type} - {message}")
+        if affected_trains:
+            print(f"   Affected trains: {', '.join(affected_trains)}")
+    
+    def log_performance(self, metric_name: str, value: float, unit: str = "", context: str = ""):
+        """Log performance metrics"""
+        timestamp = datetime.now().isoformat()
+        log_entry = {
+            'timestamp': timestamp,
+            'type': 'PERFORMANCE',
+            'metric': metric_name,
+            'value': value,
+            'unit': unit,
+            'context': context
+        }
+        
+        self.performance_logs.append(log_entry)
+        
+        # Only print significant performance changes
+        if metric_name in ['on_time_percentage', 'safety_score'] and value < 90:
+            print(f"📉 PERFORMANCE: {metric_name} = {value}{unit} - {context}")
+    
+    def get_recent_logs(self, log_type: str = None, count: int = 50):
+        """Get recent logs by type"""
+        if log_type:
+            return [log for log in list(self.log_buffer)[-count:] if log.get('type') == log_type]
+        return list(self.log_buffer)[-count:]
+    
+    def get_train_logs(self, train_id: str, count: int = 20):
+        """Get logs for specific train"""
+        return list(self.train_logs[train_id])[-count:]
+    
+    def get_station_logs(self, station_code: str, count: int = 20):
+        """Get logs for specific station"""
+        return list(self.station_logs[station_code])[-count:]
+
+# Global logger instance
+real_time_logger = RealTimeLogger()
+
 # Global data manager
 data_manager = DataManager()
 
 def create_20_trains():
-    """Create 20 trains using real railway data and distribute them across actual tracks"""
+    """Create 20 trains using real railway data and distribute them across actual tracks with proper positioning"""
     if not RAILWAY_DATA or not RAILWAY_NETWORK:
         print("❌ Cannot create trains without railway data and network")
         return {}
@@ -1519,6 +1858,14 @@ def create_20_trains():
     routes = {route['route_id']: route for route in RAILWAY_DATA['routes']}
     
     print("🚂 Creating 20 trains distributed across real railway tracks...")
+    print(f"📊 Available data: {len(train_schedules)} schedules, {len(routes)} routes, {len(RAILWAY_NETWORK)} track segments")
+    
+    # Ensure we have sufficient track segments
+    if len(RAILWAY_NETWORK) < 10:
+        print("⚠️ Limited track segments, creating additional synthetic tracks")
+        # Add some synthetic tracks for better distribution
+        additional_tracks = create_fallback_network()
+        RAILWAY_NETWORK.extend(additional_tracks)
     
     # Create trains by repeating and modifying existing schedules
     for i in range(20):
@@ -1530,8 +1877,14 @@ def create_20_trains():
             # Use random route if specific route not found
             route = random.choice(RAILWAY_DATA['routes'])
             
-        # Select a random track segment for this train
-        track_segment = random.choice(RAILWAY_NETWORK)
+        # Select a specific track segment for this train (distribute evenly)
+        track_index = i % len(RAILWAY_NETWORK)
+        track_segment = RAILWAY_NETWORK[track_index]
+        
+        # Ensure track segment has valid coordinates
+        if not track_segment or len(track_segment) < 2:
+            print(f"⚠️ Invalid track segment at index {track_index}, using fallback")
+            track_segment = [[77.2090, 28.6139], [77.3090, 28.7139]]  # Delhi fallback
         
         # Create unique train ID
         train_id = f"TRAIN_{i+1:03d}"
@@ -1541,50 +1894,109 @@ def create_20_trains():
         modified_schedule['train_id'] = train_id
         modified_schedule['train_number'] = f"{base_schedule['train_number'][:-2]}{i+1:02d}"
         
-        # Add variety to train types
-        train_types = ['EXPRESS', 'PASSENGER', 'SUPERFAST', 'MAIL', 'GOODS']
-        if i % 15 == 0:  # Every 15th train is a premium type
+        # Add variety to train types with proper Indian Railway distribution
+        if i < 2:  # First 2 trains are premium
             modified_schedule['type'] = random.choice(['RAJDHANI', 'SHATABDI', 'DURONTO'])
-        elif i % 8 == 0:  # Every 8th train might be goods
+            modified_schedule['priority'] = 5  # Highest priority
+        elif i < 5:  # Next 3 are superfast/express
+            modified_schedule['type'] = random.choice(['SUPERFAST', 'EXPRESS'])
+            modified_schedule['priority'] = 4
+        elif i < 8:  # Next 3 are mail/express
+            modified_schedule['type'] = random.choice(['MAIL', 'EXPRESS'])
+            modified_schedule['priority'] = 3
+        elif i < 15:  # Most are passenger trains
+            modified_schedule['type'] = 'PASSENGER'
+            modified_schedule['priority'] = 2
+        else:  # Remaining are goods trains
             modified_schedule['type'] = 'GOODS'
-        else:
-            modified_schedule['type'] = random.choice(train_types)
+            modified_schedule['priority'] = 1
         
-        # Adjust speed based on type
-        speed_multipliers = {
-            'RAJDHANI': 1.3,
-            'SHATABDI': 1.25,
-            'DURONTO': 1.2,
-            'SUPERFAST': 1.1,
-            'EXPRESS': 1.0,
-            'MAIL': 0.9,
-            'PASSENGER': 0.8,
-            'GOODS': 0.7
+        # Adjust speed based on type with realistic Indian Railway speeds
+        speed_settings = {
+            'RAJDHANI': (130, 160),    # Premium long-distance
+            'SHATABDI': (120, 150),    # Premium day trains
+            'DURONTO': (110, 140),     # Non-stop long-distance
+            'SUPERFAST': (90, 120),    # Fast passenger
+            'EXPRESS': (70, 100),      # Regular express
+            'MAIL': (60, 90),          # Mail trains
+            'PASSENGER': (40, 70),     # Local passenger
+            'GOODS': (30, 60)          # Freight trains
         }
-        base_speed = modified_schedule.get('speed_kmh', 80)
-        modified_schedule['speed_kmh'] = int(base_speed * speed_multipliers.get(modified_schedule['type'], 1.0))
         
-        # Create train instance with real track coordinates
+        min_speed, max_speed = speed_settings.get(modified_schedule['type'], (60, 90))
+        modified_schedule['speed_kmh'] = random.randint(min_speed, max_speed)
+        
+        # Create train instance with properly assigned track coordinates
         try:
-            train = RealworldTrain(modified_schedule, route, track_segment)
+            # Validate track segment before assignment
+            validated_track = []
+            for coord in track_segment:
+                if len(coord) >= 2 and isinstance(coord[0], (int, float)) and isinstance(coord[1], (int, float)):
+                    validated_track.append(coord)
+            
+            if len(validated_track) < 2:
+                print(f"⚠️ Track validation failed for {train_id}, using fallback track")
+                validated_track = [[77.2090, 28.6139], [77.3090, 28.7139]]
+            
+            train = RealworldTrain(modified_schedule, route, validated_track)
+            
+            # Enhanced positioning with proper track binding
+            train.current_track_segment = f"track_{track_index}"
+            train.position_index = random.randint(0, max(1, len(validated_track) - 5))  # Safe positioning
+            train.direction = random.choice([1, -1])
+            
+            # Ensure train starts in a good state
+            if train.status not in ['MOVING', 'AT_STATION']:
+                train.status = 'MOVING'
+                
+            # Set realistic initial speed based on type
+            initial_speed_factor = random.uniform(0.6, 0.9)
+            train.current_speed = train.max_speed * initial_speed_factor
+            
+            # Add track-specific logging
+            lat, lon = train.get_current_position()
+            print(f"✅ Created {train_id} ({train.type}): Track {track_index}, Position {train.position_index}/{len(validated_track)}")
+            print(f"   📍 Location: {lat:.4f}, {lon:.4f}, Speed: {train.current_speed:.1f}/{train.max_speed} km/h")
+            
             trains[train_id] = train
             
             # Add some variation to train names for realism
-            indian_prefixes = ['NDLS', 'BCT', 'MAS', 'HWH', 'PUNE', 'ADI', 'JP', 'LJN', 'PNBE', 'BPL']
-            indian_suffixes = ['EXP', 'SF', 'PASS', 'INT', 'LOC', 'MAIL', 'RAJ', 'SHT']
+            indian_city_codes = ['NDLS', 'BCT', 'MAS', 'HWH', 'PUNE', 'ADI', 'JP', 'LJN', 'PNBE', 'BPL', 'LKO', 'GHY']
+            train_suffixes = ['EXP', 'SF', 'PASS', 'INT', 'LOC', 'MAIL', 'RAJ', 'SHT', 'SPL', 'HUM']
             
-            if i % 10 == 0:  # Every 10th train gets an Indian name
-                prefix = random.choice(indian_prefixes)
-                suffix = random.choice(indian_suffixes)
-                train.name = f"{prefix}_{suffix}_{train.type}"
-            
-            print(f"✅ Created {train_id} ({train.type}): {train.name} - Speed: {train.max_speed} km/h")
+            if i % 8 == 0:  # Every 8th train gets an Indian name
+                prefix = random.choice(indian_city_codes)
+                suffix = random.choice(train_suffixes)
+                train.name = f"{prefix} {suffix}"
             
         except Exception as e:
             print(f"❌ Error creating train {train_id}: {e}")
+            import traceback
+            traceback.print_exc()
             continue
     
-    print(f"🎯 Successfully created {len(trains)} trains distributed across {len(RAILWAY_NETWORK)} track segments")
+    # Validate all trains have proper positioning
+    positioned_trains = 0
+    for train_id, train in trains.items():
+        if hasattr(train, 'route_coords') and train.route_coords and len(train.route_coords) >= 2:
+            positioned_trains += 1
+        else:
+            print(f"⚠️ Train {train_id} has invalid positioning, applying fix")
+            train._assign_emergency_route()
+            positioned_trains += 1
+    
+    print(f"🎯 Successfully created {len(trains)} trains:")
+    print(f"   📍 Properly positioned: {positioned_trains}/{len(trains)}")
+    print(f"   🚂 Track distribution: {len(trains)} trains across {len(RAILWAY_NETWORK)} track segments")
+    
+    # Log train type distribution
+    type_counts = {}
+    for train in trains.values():
+        train_type = train.type
+        type_counts[train_type] = type_counts.get(train_type, 0) + 1
+    
+    print(f"   🎭 Train types: {dict(type_counts)}")
+    
     return trains
 
 def start_simulation():
@@ -1620,42 +2032,92 @@ def stop_simulation():
     return True
 
 def update_statistics_loop():
-    """Background thread to update statistics with AI conflict detection"""
+    """Background thread to update statistics with AI conflict detection and comprehensive logging"""
+    iteration_count = 0
     while True:
         try:
+            iteration_count += 1
+            
             if simulation_state['running'] and simulation_state['trains']:
-                # Detect conflicts using AI controller
+                # Log simulation status every 30 iterations (30 seconds)
+                if iteration_count % 30 == 0:
+                    active_trains = len([t for t in simulation_state['trains'].values() if t.status == 'MOVING'])
+                    station_trains = len([t for t in simulation_state['trains'].values() if t.status == 'AT_STATION'])
+                    emergency_trains = len([t for t in simulation_state['trains'].values() if t.status == 'EMERGENCY_STOP'])
+                    
+                    print(f"📊 SIMULATION STATUS - Active: {active_trains}, At Station: {station_trains}, Emergency: {emergency_trains}")
+                
+                # Detect conflicts using AI controller with detailed logging
                 conflicts = ai_controller.detect_conflicts(simulation_state['trains'])
                 
-                # Apply signal system optimization
+                if conflicts:
+                    critical_conflicts = [c for c in conflicts if c.get('severity') == 'CRITICAL']
+                    high_conflicts = [c for c in conflicts if c.get('severity') == 'HIGH']
+                    
+                    if critical_conflicts:
+                        print(f"🚨 CRITICAL CONFLICTS DETECTED: {len(critical_conflicts)}")
+                        for conflict in critical_conflicts:
+                            trains_involved = conflict.get('trains', [])
+                            print(f"   - Trains {trains_involved} on segment {conflict.get('segment', 'Unknown')}")
+                    
+                    if high_conflicts:
+                        print(f"⚠️ HIGH-RISK CONFLICTS: {len(high_conflicts)}")
+                
+                # Apply signal system optimization with logging
                 signal_commands = ai_controller.signal_system.optimize_signal_timing(
                     simulation_state['trains'], conflicts
                 )
                 
-                # Apply signal commands to trains
+                if signal_commands:
+                    print(f"🚦 SIGNAL COMMANDS ISSUED: {len(signal_commands)}")
+                
+                # Apply signal commands to trains with detailed logging
                 for train_id, command in signal_commands.items():
                     if train_id in simulation_state['trains']:
                         train = simulation_state['trains'][train_id]
+                        old_status = train.status
+                        old_speed = train.current_speed
+                        
                         if command['action'] == 'EMERGENCY_STOP':
                             train.status = 'EMERGENCY_STOP'
                             train.current_speed = max(0, train.current_speed * 0.2)
+                            print(f"🛑 {train_id}: EMERGENCY_STOP - Speed: {old_speed:.1f} → {train.current_speed:.1f}")
                         elif command['action'] == 'REDUCE_SPEED':
                             train.current_speed = max(20, train.current_speed * 0.7)
+                            print(f"🔽 {train_id}: SPEED_REDUCTION - Speed: {old_speed:.1f} → {train.current_speed:.1f}")
                         
                         # Use the signal system to issue command
                         ai_controller.signal_system.issue_signal_command(
                             train_id, command['signal'], command['reason']
                         )
                 
-                # Update block allocations
+                # Update block allocations with logging
                 block_allocations = ai_controller.signal_system.allocate_blocks(simulation_state['trains'])
+                
+                if iteration_count % 60 == 0:  # Log block status every minute
+                    occupied_blocks = len([b for b in block_allocations.values() if b.get('signal_state') == 'GREEN'])
+                    waiting_blocks = len([b for b in block_allocations.values() if b.get('signal_state') in ['RED', 'YELLOW']])
+                    print(f"🚦 BLOCK STATUS - Occupied: {occupied_blocks}, Waiting: {waiting_blocks}")
                 
                 # Update train statistics
                 data_manager.update_train_data(simulation_state['trains'])
                 
-                # Calculate system metrics
+                # Calculate system metrics with enhanced logging
                 active_trains = len([t for t in simulation_state['trains'].values() if t.status == 'MOVING'])
                 total_ai_interventions = sum(t.ai_interventions for t in simulation_state['trains'].values())
+                
+                # Track trains with issues for logging
+                stuck_trains = [t for t in simulation_state['trains'].values() 
+                              if t.status == 'MOVING' and getattr(t, '_last_position', -1) == t.position_index]
+                
+                if stuck_trains and iteration_count % 20 == 0:  # Log every 20 seconds
+                    print(f"⚠️ STUCK TRAINS DETECTED: {len(stuck_trains)}")
+                    for train in stuck_trains[:3]:  # Log first 3 stuck trains
+                        print(f"   - {train.train_id}: Position {train.position_index}, Speed {train.current_speed:.1f}, Status {train.status}")
+                
+                # Update last position for stuck train detection
+                for train in simulation_state['trains'].values():
+                    train._last_position = train.position_index
                 
                 if simulation_state['trains']:
                     avg_speed = sum(t.current_speed for t in simulation_state['trains'].values()) / len(simulation_state['trains'])
@@ -1687,14 +2149,17 @@ def update_statistics_loop():
                         'throughput': active_trains,
                         'safety_score': round(safety_score, 1),
                         'conflicts_detected': len(conflicts),
-                        'collisions_prevented': sum(1 for c in conflicts if c['severity'] == 'HIGH')
+                        'collisions_prevented': sum(1 for c in conflicts if c['severity'] == 'HIGH'),
+                        'stuck_trains': len(stuck_trains)
                     })
-                
-                # Log significant conflicts
-                if conflicts:
-                    high_risk_conflicts = [c for c in conflicts if c['severity'] == 'HIGH']
-                    if high_risk_conflicts:
-                        print(f"⚠️ {len(high_risk_conflicts)} high-risk conflicts detected!")
+                    
+                    # Log performance metrics every 2 minutes
+                    if iteration_count % 120 == 0:
+                        print(f"📈 PERFORMANCE METRICS:")
+                        print(f"   - On-time: {on_time_percentage:.1f}%")
+                        print(f"   - Safety Score: {safety_score:.1f}")
+                        print(f"   - Average Speed: {avg_speed:.1f} km/h")
+                        print(f"   - AI Interventions: {total_ai_interventions}")
                 
                 # Update system metrics
                 data_manager.system_metrics['throughput'] = active_trains
@@ -1702,12 +2167,44 @@ def update_statistics_loop():
                 data_manager.system_metrics['total_ai_decisions'] = total_ai_interventions
                 data_manager.system_metrics['conflicts_resolved'] = len(conflicts)
                 
-                # Move trains
-                for train in simulation_state['trains'].values():
-                    train.move()
+                # Move trains with error handling and logging
+                trains_moved = 0
+                trains_with_errors = 0
                 
-                # Simulate occasional AI decisions
-                if random.random() < 0.02:  # 2% chance each update
+                for train_id, train in simulation_state['trains'].items():
+                    try:
+                        old_pos = train.position_index
+                        train.move()
+                        
+                        # Count successful movements
+                        if train.position_index != old_pos or train.status != 'MOVING':
+                            trains_moved += 1
+                            
+                    except Exception as train_error:
+                        trains_with_errors += 1
+                        print(f"❌ ERROR moving train {train_id}: {train_error}")
+                        # Try to fix the train
+                        try:
+                            train._assign_emergency_route()
+                            train.status = 'MOVING'
+                            print(f"🔧 {train_id}: Applied emergency fix")
+                        except:
+                            print(f"💀 {train_id}: Could not fix, removing from simulation")
+                            # Don't remove during iteration, mark for removal
+                            train.status = 'ERROR'
+                
+                # Log movement summary every 30 seconds
+                if iteration_count % 30 == 0:
+                    print(f"🚂 MOVEMENT SUMMARY - Moved: {trains_moved}, Errors: {trains_with_errors}")
+                
+                # Remove error trains
+                error_trains = [tid for tid, train in simulation_state['trains'].items() if train.status == 'ERROR']
+                for train_id in error_trains:
+                    del simulation_state['trains'][train_id]
+                    print(f"🗑️ Removed error train: {train_id}")
+                
+                # Simulate occasional AI decisions with logging
+                if random.random() < 0.05:  # 5% chance each update
                     train_ids = list(simulation_state['trains'].keys())
                     if train_ids:
                         train_id = random.choice(train_ids)
@@ -1716,9 +2213,14 @@ def update_statistics_loop():
                         reason = f"Optimizing operations for {train.name}"
                         impact = random.choice(['POSITIVE', 'NEUTRAL', 'PREVENTIVE'])
                         data_manager.add_ai_decision(train_id, decision, reason, impact)
+                        
+                        if iteration_count % 60 == 0:  # Log AI decisions every minute
+                            print(f"🤖 AI DECISION: {train_id} → {decision} ({impact})")
         
         except Exception as e:
-            print(f"Statistics update error: {e}")
+            print(f"❌ STATISTICS UPDATE ERROR: {e}")
+            import traceback
+            traceback.print_exc()
         
         time.sleep(1)  # Update every second
 
@@ -1773,6 +2275,150 @@ def api_simulation_status():
         'data_loaded': RAILWAY_DATA is not None
     })
 
+@app.route('/api/logs')
+def api_logs():
+    """API endpoint for comprehensive simulation logs"""
+    try:
+        logs = {
+            'simulation_status': {
+                'running': simulation_state['running'],
+                'total_trains': len(simulation_state['trains']),
+                'active_trains': len([t for t in simulation_state['trains'].values() if t.status == 'MOVING']),
+                'station_trains': len([t for t in simulation_state['trains'].values() if t.status == 'AT_STATION']),
+                'emergency_trains': len([t for t in simulation_state['trains'].values() if t.status == 'EMERGENCY_STOP']),
+                'stuck_trains': len([t for t in simulation_state['trains'].values() 
+                                   if t.status == 'MOVING' and getattr(t, '_last_position', -1) == t.position_index])
+            },
+            'train_details': [],
+            'signal_status': ai_controller.signal_system.get_signal_status() if ai_controller else {},
+            'recent_ai_decisions': data_manager.get_ai_decisions(10),
+            'performance_metrics': simulation_state['stats'],
+            'track_utilization': {}
+        }
+        
+        # Add detailed train information
+        for train_id, train in simulation_state['trains'].items():
+            lat, lon = train.get_current_position()
+            logs['train_details'].append({
+                'id': train_id,
+                'name': train.name,
+                'type': train.type,
+                'status': train.status,
+                'position': {
+                    'index': train.position_index,
+                    'total': len(train.route_coords) if train.route_coords else 0,
+                    'lat': lat,
+                    'lon': lon,
+                    'progress': train.progress
+                },
+                'speed': {
+                    'current': train.current_speed,
+                    'max': train.max_speed,
+                    'limit': train.current_speed_limit
+                },
+                'operational': {
+                    'delay_minutes': train.delay_minutes,
+                    'passengers': train.current_passengers,
+                    'capacity': sum(train.capacity.values()),
+                    'direction': train.direction,
+                    'signal': train.current_signal,
+                    'track_segment': getattr(train, 'current_track_segment', 'Unknown')
+                },
+                'ai_data': {
+                    'interventions': train.ai_interventions,
+                    'last_decision': train.last_ai_decision,
+                    'risk_level': train.risk_level
+                }
+            })
+        
+        # Track utilization analysis
+        track_usage = {}
+        for train in simulation_state['trains'].values():
+            track = getattr(train, 'current_track_segment', 'Unknown')
+            if track not in track_usage:
+                track_usage[track] = {'trains': 0, 'avg_speed': 0, 'total_speed': 0}
+            track_usage[track]['trains'] += 1
+            track_usage[track]['total_speed'] += train.current_speed
+        
+        for track, usage in track_usage.items():
+            if usage['trains'] > 0:
+                usage['avg_speed'] = usage['total_speed'] / usage['trains']
+                del usage['total_speed']  # Remove intermediate calculation
+        
+        logs['track_utilization'] = track_usage
+        
+        return jsonify(logs)
+    
+    except Exception as e:
+        return jsonify({
+            'error': str(e),
+            'simulation_running': simulation_state.get('running', False)
+        }), 500
+
+@app.route('/api/train-logs/<train_id>')
+def api_train_logs(train_id):
+    """API endpoint for detailed individual train logs"""
+    try:
+        if train_id not in simulation_state['trains']:
+            return jsonify({'error': 'Train not found'}), 404
+        
+        train = simulation_state['trains'][train_id]
+        lat, lon = train.get_current_position()
+        origin, destination = train.get_origin_destination()
+        
+        detailed_log = {
+            'basic_info': {
+                'id': train.train_id,
+                'number': train.train_number,
+                'name': train.name,
+                'type': train.type,
+                'train_type_classification': train.train_type,
+                'priority': train.priority
+            },
+            'current_status': {
+                'status': train.status,
+                'speed': train.current_speed,
+                'max_speed': train.max_speed,
+                'position_index': train.position_index,
+                'direction': train.direction,
+                'progress': train.progress,
+                'delay_minutes': train.delay_minutes,
+                'last_updated': train.last_updated.isoformat()
+            },
+            'location': {
+                'lat': lat,
+                'lon': lon,
+                'track_segment': getattr(train, 'current_track_segment', 'Unknown'),
+                'route_length': len(train.route_coords) if train.route_coords else 0,
+                'next_station_distance': train.next_station_distance
+            },
+            'operational': {
+                'passengers': train.current_passengers,
+                'capacity': train.capacity,
+                'fuel_efficiency': train.fuel_efficiency,
+                'origin': origin,
+                'destination': destination,
+                'current_signal': train.current_signal,
+                'track_class': train.current_track_class,
+                'gradient': train.current_gradient
+            },
+            'ai_decisions': {
+                'total_interventions': train.ai_interventions,
+                'last_decision': train.last_ai_decision,
+                'risk_level': train.risk_level
+            },
+            'historical_data': {
+                'speed_history': list(train.speed_history)[-10:],  # Last 10 speed readings
+                'position_history': list(train.position_history)[-10:],  # Last 10 positions
+                'delay_history': list(train.delay_history)[-10:]  # Last 10 delay readings
+            }
+        }
+        
+        return jsonify(detailed_log)
+    
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/trains')
 def api_trains():
     """API endpoint for train data"""
@@ -1798,7 +2444,10 @@ def api_trains():
             'risk_level': train.risk_level,
             'max_speed': train.max_speed,
             'ai_interventions': train.ai_interventions,
-            'last_ai_decision': train.last_ai_decision
+            'last_ai_decision': train.last_ai_decision,
+            'track_segment': getattr(train, 'current_track_segment', 'Unknown'),
+            'signal': train.current_signal,
+            'direction': train.direction
         }
     return jsonify(trains_data)
 
@@ -1905,6 +2554,166 @@ def api_train_predictions(train_id):
     
     return jsonify({'error': 'Train not found'})
 
+@app.route('/api/live-logs')
+def api_live_logs():
+    """API endpoint for real-time live logs"""
+    try:
+        log_type = request.args.get('type', None)  # TRAIN_EVENT, STATION_EVENT, SYSTEM_EVENT, ALERT
+        count = int(request.args.get('count', 100))
+        
+        logs = real_time_logger.get_recent_logs(log_type, count)
+        
+        # Debug information
+        total_buffer_size = len(real_time_logger.log_buffer)
+        print(f"📋 Live Logs API: Returning {len(logs)} logs from buffer of {total_buffer_size}")
+        
+        return jsonify({
+            'logs': logs,
+            'total_count': len(logs),
+            'buffer_size': total_buffer_size,
+            'log_type': log_type,
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        print(f"❌ Live Logs API Error: {e}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/train-live-logs/<train_id>')
+def api_train_live_logs(train_id):
+    """API endpoint for live logs of specific train"""
+    try:
+        count = int(request.args.get('count', 50))
+        logs = real_time_logger.get_train_logs(train_id, count)
+        
+        # Add current train status if exists
+        current_status = None
+        if train_id in simulation_state['trains']:
+            train = simulation_state['trains'][train_id]
+            lat, lon = train.get_current_position()
+            current_status = {
+                'status': train.status,
+                'speed': train.current_speed,
+                'position': {
+                    'index': train.position_index,
+                    'lat': lat,
+                    'lon': lon,
+                    'progress': train.progress
+                },
+                'signal': train.current_signal,
+                'track_segment': getattr(train, 'current_track_segment', 'Unknown'),
+                'direction': train.direction,
+                'last_updated': train.last_updated.isoformat()
+            }
+        
+        return jsonify({
+            'train_id': train_id,
+            'logs': logs,
+            'current_status': current_status,
+            'log_count': len(logs),
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/system-status-live')
+def api_system_status_live():
+    """API endpoint for comprehensive live system status"""
+    try:
+        if not simulation_state['running']:
+            return jsonify({
+                'status': 'stopped',
+                'message': 'Simulation is not running'
+            })
+        
+        # Real-time train analysis
+        trains = simulation_state['trains']
+        moving_trains = [t for t in trains.values() if t.status == 'MOVING']
+        station_trains = [t for t in trains.values() if t.status == 'AT_STATION']
+        emergency_trains = [t for t in trains.values() if t.status == 'EMERGENCY_STOP']
+        stuck_trains = [t for t in trains.values() 
+                       if t.status == 'MOVING' and getattr(t, '_last_position', -1) == t.position_index]
+        
+        # Performance analysis
+        if trains:
+            avg_speed = sum(t.current_speed for t in trains.values()) / len(trains)
+            on_time_trains = len([t for t in trains.values() if t.delay_minutes <= 5])
+            on_time_percentage = (on_time_trains / len(trains)) * 100
+            
+            # Speed distribution
+            speed_ranges = {
+                'stopped': len([t for t in trains.values() if t.current_speed == 0]),
+                'slow (0-30)': len([t for t in trains.values() if 0 < t.current_speed <= 30]),
+                'medium (30-80)': len([t for t in trains.values() if 30 < t.current_speed <= 80]),
+                'fast (80+)': len([t for t in trains.values() if t.current_speed > 80])
+            }
+            
+            # Track utilization
+            track_usage = {}
+            for train in trains.values():
+                track = getattr(train, 'current_track_segment', 'Unknown')
+                track_usage[track] = track_usage.get(track, 0) + 1
+        else:
+            avg_speed = 0
+            on_time_percentage = 100
+            speed_ranges = {}
+            track_usage = {}
+        
+        # Get recent alerts and logs
+        recent_alerts = real_time_logger.get_recent_logs('ALERT', 10)
+        recent_system_events = real_time_logger.get_recent_logs('SYSTEM_EVENT', 15)
+        recent_train_events = real_time_logger.get_recent_logs('TRAIN_EVENT', 20)
+        
+        status_summary = {
+            'simulation': {
+                'running': True,
+                'uptime': 'Running',
+                'total_trains': len(trains),
+                'data_sources': {
+                    'railway_data': RAILWAY_DATA is not None,
+                    'railway_network': RAILWAY_NETWORK is not None and len(RAILWAY_NETWORK) > 0,
+                    'authentic_stations': AUTHENTIC_STATIONS is not None and len(AUTHENTIC_STATIONS) > 0
+                }
+            },
+            'train_status': {
+                'moving': len(moving_trains),
+                'at_station': len(station_trains),
+                'emergency_stop': len(emergency_trains),
+                'stuck': len(stuck_trains),
+                'total': len(trains)
+            },
+            'performance': {
+                'average_speed': round(avg_speed, 1),
+                'on_time_percentage': round(on_time_percentage, 1),
+                'speed_distribution': speed_ranges,
+                'safety_score': simulation_state['stats'].get('safety_score', 95.0)
+            },
+            'infrastructure': {
+                'track_segments': len(RAILWAY_NETWORK) if RAILWAY_NETWORK else 0,
+                'stations': len(AUTHENTIC_STATIONS) if AUTHENTIC_STATIONS else 0,
+                'track_utilization': track_usage,
+                'signal_system': ai_controller.signal_system.get_signal_status() if ai_controller else {}
+            },
+            'alerts': {
+                'recent_alerts': recent_alerts,
+                'alert_count': len(recent_alerts),
+                'critical_alerts': len([a for a in recent_alerts if a.get('severity') == 'CRITICAL'])
+            },
+            'recent_events': {
+                'system_events': recent_system_events,
+                'train_events': recent_train_events
+            },
+            'timestamp': datetime.now().isoformat()
+        }
+        
+        return jsonify(status_summary)
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'error': str(e),
+            'timestamp': datetime.now().isoformat()
+        }), 500
+
 @app.route('/api/system-analytics')
 def api_system_analytics():
     """API endpoint for system-wide analytics and performance trends"""
@@ -1932,6 +2741,78 @@ def api_system_analytics():
         })
     
     return jsonify({'error': 'Simulation not running'})
+
+@app.route('/api/train-events')
+def get_train_events():
+    """
+    Endpoint to get real-time train events with enhanced details
+    """
+    import uuid
+    
+    try:
+        # Get recent train events with more details
+        recent_events = real_time_logger.get_recent_logs('TRAIN_EVENT', 50)
+        
+        # Enhance events with additional train information if available
+        for event in recent_events:
+            if event.get('train_id') and 'simulator' in globals() and globals()['simulator']:
+                train = globals()['simulator'].get_train(event['train_id'])
+                if train:
+                    # Add rich train details for better display
+                    event['train_details'] = {
+                        'name': getattr(train, 'name', 'Unknown'),
+                        'number': getattr(train, 'train_number', 'Unknown'),
+                        'type': getattr(train, 'train_type', 'Standard'),
+                        'origin': getattr(train, 'origin_station', 'Unknown'),
+                        'destination': getattr(train, 'destination_station', 'Unknown'),
+                        'current_speed': getattr(train, 'speed', 0),
+                        'max_speed': getattr(train, 'max_speed', 100),
+                        'position': {
+                            'lat': train.position[0] if hasattr(train, 'position') and train.position else None,
+                            'lon': train.position[1] if hasattr(train, 'position') and train.position else None,
+                            'progress': getattr(train, 'route_progress', 0)
+                        },
+                        'operational': {
+                            'status': getattr(train, 'status', 'UNKNOWN'),
+                            'delay_minutes': getattr(train, 'delay', 0),
+                            'last_station': getattr(train, 'last_station', None),
+                            'next_station': getattr(train, 'next_station', None),
+                        },
+                        'passengers': {
+                            'capacity': getattr(train, 'capacity', 0),
+                            'current': getattr(train, 'passengers', 0)
+                        }
+                    }
+        
+        # Format events for better visualization
+        formatted_events = []
+        for event in recent_events:
+            formatted_events.append({
+                'id': str(uuid.uuid4()),  # Generate unique ID for each event
+                'timestamp': event.get('timestamp', datetime.now().isoformat()),
+                'event_type': event.get('event_type', 'GENERAL'),
+                'train_id': event.get('train_id'),
+                'message': event.get('message', event.get('details', 'Event recorded')),
+                'details': event.get('details'),
+                'location': event.get('location'),
+                'severity': event.get('severity', 'info'),
+                'category': event.get('category', 'operational'),
+                'train_details': event.get('train_details', {})
+            })
+        
+        return jsonify({
+            'events': formatted_events,
+            'timestamp': datetime.now().isoformat(),
+            'count': len(formatted_events)
+        })
+    except Exception as e:
+        app.logger.error(f"Error retrieving train events: {str(e)}")
+        return jsonify({
+            'events': [],
+            'timestamp': datetime.now().isoformat(),
+            'error': str(e),
+            'count': 0
+        })
 
 @app.route('/api/stats')
 def api_stats():
@@ -2012,6 +2893,7 @@ DASHBOARD_TEMPLATE = '''
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         
@@ -2057,6 +2939,41 @@ DASHBOARD_TEMPLATE = '''
             color: #6b7280;
             font-size: 14px;
             font-weight: 400;
+        }
+        
+        /* Train marker styles */
+        .train-marker {
+            border: none !important;
+            background: transparent !important;
+        }
+        
+        .train-marker div {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        /* Enhanced popup styles */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+            border: 1px solid #e1e8ed;
+            overflow: hidden;
+        }
+        
+        .leaflet-popup-content {
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        
+        .leaflet-popup-tip {
+            background: white;
+            border: 1px solid #e1e8ed;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
         }
         
         .simulation-controls {
@@ -2411,6 +3328,18 @@ DASHBOARD_TEMPLATE = '''
             font-weight: 600;
         }
         
+        .chart-container .no-data-message {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 200px;
+            color: #94a3b8;
+            font-style: italic;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 6px;
+        }
+        
         .train-info-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -2648,18 +3577,36 @@ DASHBOARD_TEMPLATE = '''
             overflow-y: auto;
             padding: 16px;
             background: #f8fafc;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        
+        .ai-decision-log h3 {
+            margin-top: 0;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+            color: #334155;
         }
 
         .log-entry {
             display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            padding: 12px;
+            flex-direction: column;
+            padding: 14px;
             background: white;
-            border-radius: 6px;
-            margin-bottom: 8px;
+            border-radius: 8px;
+            margin-bottom: 10px;
             border-left: 4px solid #e6e9ec;
             transition: all 0.2s ease;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            position: relative;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
         }
 
         .log-entry:hover {
@@ -2677,31 +3624,111 @@ DASHBOARD_TEMPLATE = '''
             background: #fffbeb;
         }
 
+        .log-entry.info {
+            border-left-color: #3b82f6;
+            background: #eff6ff;
+        }
+
         .log-entry.success {
             border-left-color: #10b981;
             background: #f0fdf4;
         }
 
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .log-metadata {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
         .log-timestamp {
-            font-size: 11px;
+            font-size: 12px;
             color: #6b7280;
-            margin-bottom: 4px;
+            font-weight: 500;
         }
 
         .log-message {
-            font-size: 13px;
+            font-size: 14px;
             color: #1a1a1a;
-            line-height: 1.4;
+            line-height: 1.5;
+            margin-top: 4px;
         }
 
         .log-type {
-            font-size: 10px;
+            font-size: 11px;
             background: #e5e7eb;
             color: #374151;
-            padding: 2px 6px;
-            border-radius: 3px;
-            margin-left: 12px;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-weight: 500;
             white-space: nowrap;
+        }
+
+        .log-category {
+            font-size: 11px;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+        
+        /* Category-specific styles */
+        .category-routing {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+        
+        .category-scheduling {
+            background: #e0e7ff;
+            color: #4338ca;
+        }
+        
+        .category-delay {
+            background: #fce7f3;
+            color: #9d174d;
+        }
+        
+        .category-safety {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        
+        .category-optimization {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        /* Type-specific styles */
+        .type-decision {
+            background: #bfdbfe;
+            color: #1e40af;
+        }
+        
+        .type-analysis {
+            background: #c7d2fe;
+            color: #4338ca;
+        }
+        
+        .type-prediction {
+            background: #ddd6fe;
+            color: #5b21b6;
+        }
+        
+        .type-recommendation {
+            background: #fbcfe8;
+            color: #9d174d;
+        }
+        
+        .type-alert {
+            background: #fecaca;
+            color: #991b1b;
         }
 
         .constraint-panel {
@@ -2889,6 +3916,527 @@ DASHBOARD_TEMPLATE = '''
             outline: 2px solid #059669;
             outline-offset: 2px;
         }
+        
+        /* Live Logs Tab Styles */
+        .log-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #f8f9fa;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .control-group {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+        
+        .btn-secondary, .btn-danger {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .btn-secondary {
+            background: #27ae60;
+            color: white;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-secondary:hover {
+            background: #229954;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(39, 174, 96, 0.3);
+        }
+        
+        .btn-danger {
+            background: #e74c3c;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c0392b;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(231, 76, 60, 0.3);
+        }
+        
+        .log-filter-select {
+            padding: 8px 12px;
+            border: 1px solid #ced4da;
+            border-radius: 6px;
+            font-size: 14px;
+            background: white;
+        }
+        
+        .log-stats {
+            font-size: 14px;
+            color: #6c757d;
+        }
+        
+        .live-train-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        
+        .train-summary-card {
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+        }
+        
+        .train-summary-card h4 {
+            margin: 0 0 16px 0;
+            color: #2c3e50;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        
+        .train-summary-content {
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        
+        .log-stream-container {
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+        }
+        
+        .log-stream-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 16px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .log-stream-header h3 {
+            color: white;
+            margin: 0;
+            padding: 0;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        
+        .train-event-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .event-filters {
+            display: flex;
+            gap: 6px;
+        }
+        
+        .event-filter-btn {
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .event-filter-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+        
+        .event-filter-btn.active {
+            background: rgba(255, 255, 255, 0.4);
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+        }
+        
+        #refresh-events-btn {
+            background: rgba(255, 255, 255, 0.25);
+            border: none;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        #refresh-events-btn:hover {
+            background: rgba(255, 255, 255, 0.35);
+        }
+        
+        #refresh-events-btn .refresh-icon {
+            display: inline-block;
+            transition: transform 0.5s ease;
+        }
+        
+        #refresh-events-btn.refreshing .refresh-icon {
+            animation: spin 1s infinite linear;
+        }
+        
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        .train-events-list {
+            overflow-y: auto;
+            max-height: 500px;
+            padding: 0;
+        }
+        
+        .train-event-card {
+            padding: 15px;
+            border-bottom: 1px solid #edf2f7;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: background-color 0.2s;
+        }
+        
+        .train-event-card:last-child {
+            border-bottom: none;
+        }
+        
+        .train-event-card:hover {
+            background-color: #f9fafb;
+        }
+        
+        .train-event-card.arrival {
+            border-left: 4px solid #4299e1;
+        }
+        
+        .train-event-card.departure {
+            border-left: 4px solid #48bb78;
+        }
+        
+        .train-event-card.delay {
+            border-left: 4px solid #ed8936;
+        }
+        
+        .train-event-card.platform-change {
+            border-left: 4px solid #9f7aea;
+        }
+        
+        .train-event-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .train-event-time {
+            background: #f7fafc;
+            border-radius: 4px;
+            padding: 3px 8px;
+            font-size: 12px;
+            color: #4a5568;
+            font-weight: 500;
+        }
+        
+        .train-event-title {
+            font-weight: 600;
+            color: #2d3748;
+            font-size: 15px;
+        }
+        
+        .train-event-info {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 13px;
+            color: #4a5568;
+        }
+        
+        .train-event-info-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        .train-event-details {
+            margin-top: 5px;
+            font-size: 13px;
+            color: #718096;
+        }
+        
+        /* Train event animations */
+        .train-event-card.event-new {
+            animation: fadeInDown 0.5s ease-out;
+        }
+        
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-15px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        /* Empty state styles */
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: #a0aec0;
+        }
+        
+        .empty-icon {
+            font-size: 32px;
+            margin-bottom: 12px;
+        }
+        
+        .empty-message {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+        
+        .empty-help {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+        
+        .log-stream {
+            height: 500px;
+            overflow-y: auto;
+            padding: 0;
+            transition: opacity 0.3s ease-in-out;
+        }
+        
+        .log-entry {
+            display: flex;
+            padding: 12px 20px;
+            border-bottom: 1px solid #f1f3f5;
+            transition: all 0.3s ease;
+            opacity: 0;
+            transform: translateY(-5px);
+            will-change: transform, opacity, background-color;
+        }
+        
+        /* Entry being added smoothly */
+        .log-entry-new {
+            animation: fadeInNew 0.5s ease-out forwards;
+            background-color: rgba(227, 242, 253, 0.7);
+        }
+        
+        /* Entry already visible */
+        .log-entry-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        @keyframes fadeInNew {
+            0% {
+                opacity: 0;
+                transform: translateY(-10px);
+                background-color: rgba(227, 242, 253, 0.7);
+            }
+            50% {
+                opacity: 0.8;
+                transform: translateY(-5px);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0);
+                background-color: transparent;
+            }
+        }
+        
+        /* Smooth refresh animation when content is updated */
+        @keyframes refreshPulse {
+            0% {
+                background-color: transparent;
+            }
+            30% {
+                background-color: rgba(227, 242, 253, 0.3);
+            }
+            100% {
+                background-color: transparent;
+            }
+        }
+        
+        .log-entry.refreshed {
+            animation: refreshPulse 1.2s ease-out;
+        }
+        
+        .log-entry:hover {
+            background: #f8f9fa;
+            transform: translateX(4px);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+        
+        /* Smooth log container transitions */
+        #live-log-stream {
+            transition: opacity 0.3s ease;
+            position: relative;
+            scroll-behavior: smooth;
+        }
+        
+        /* Scroll to bottom button */
+        .scroll-to-bottom-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background-color: rgba(52, 152, 219, 0.9);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            padding: 8px 16px;
+            font-size: 14px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            cursor: pointer;
+            display: none;
+            z-index: 100;
+            transition: all 0.3s ease;
+            animation: pulse 1.5s infinite alternate;
+        }
+        
+        .scroll-to-bottom-btn:hover {
+            background-color: rgb(41, 128, 185);
+            transform: translateY(-2px);
+        }
+        
+        @keyframes pulse {
+            0% {
+                transform: scale(1);
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            }
+            100% {
+                transform: scale(1.05);
+                box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4);
+            }
+        }
+        
+        .log-entry.movement {
+            border-left: 4px solid #17a2b8;
+        }
+        
+        .log-entry.status {
+            border-left: 4px solid #28a745;
+        }
+        
+        .log-entry.speed {
+            border-left: 4px solid #ffc107;
+        }
+        
+        .log-entry.ai {
+            border-left: 4px solid #6f42c1;
+        }
+        
+        .log-entry.signal {
+            border-left: 4px solid #fd7e14;
+        }
+        
+        .log-entry.warning {
+            border-left: 4px solid #dc3545;
+            background: #fff5f5;
+        }
+        
+        .log-time {
+            min-width: 80px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 12px;
+            color: #6c757d;
+            padding-right: 16px;
+        }
+        
+        .log-content {
+            flex: 1;
+        }
+        
+        .log-header {
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .log-route {
+            font-size: 12px;
+            color: #6c757d;
+            font-weight: normal;
+            margin-left: auto;
+            padding: 2px 8px;
+            background: #f8f9fa;
+            border-radius: 12px;
+        }
+        
+        .log-details {
+            font-size: 13px;
+            color: #495057;
+            line-height: 1.4;
+        }
+        
+        .log-metrics {
+            font-size: 11px;
+            color: #6c757d;
+            margin-top: 6px;
+            padding: 6px 10px;
+            background: #f8f9fa;
+            border-radius: 6px;
+            border-left: 3px solid #dee2e6;
+            font-family: 'Monaco', 'Consolas', monospace;
+        }
+            color: #6c757d;
+            line-height: 1.4;
+        }
+        
+        .train-badge {
+            display: inline-block;
+            background: #e9ecef;
+            color: #495057;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 500;
+            margin-right: 8px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 500;
+            margin-left: 8px;
+        }
+        
+        .status-badge.moving {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status-badge.station {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .status-badge.emergency {
+            background: #f8d7da;
+            color: #721c24;
+        }
     </style>
 </head>
 <body>
@@ -2918,6 +4466,7 @@ DASHBOARD_TEMPLATE = '''
             <button class="tab" onclick="showTab('statistics')">📊 Statistics</button>
             <button class="tab" onclick="showTab('graph')">📈 Graph</button>
             <button class="tab" onclick="showTab('ai-decisions')">🤖 AI Decisions</button>
+            <button class="tab" onclick="showTab('live-logs')">📋 Live Logs</button>
         </div>
         
         <!-- Live Tab -->
@@ -3059,6 +4608,96 @@ DASHBOARD_TEMPLATE = '''
                 </div>
             </div>
         </div>
+        
+        <!-- Live Logs Tab -->
+        <div id="live-logs" class="tab-content">
+            <h2>📋 Live Train Monitoring</h2>
+            
+            <!-- Real-time Log Controls -->
+            <div class="log-controls">
+                <div class="control-group">
+                    <button onclick="toggleAutoRefresh()" id="auto-refresh-btn" class="btn-secondary">
+                        🔄 Auto Refresh: ON
+                    </button>
+                    <button onclick="clearLogs()" class="btn-danger">🗑️ Clear Logs</button>
+                    <button onclick="refreshLogs(true)" class="btn-primary">🔄 Refresh Now</button>
+                    <select id="log-filter" onchange="filterLogs()" class="log-filter-select">
+                        <option value="all">All Events</option>
+                        <option value="MOVEMENT">Movement Only</option>
+                        <option value="STATUS_CHANGE">Status Changes</option>
+                        <option value="SPEED_CHANGE">Speed Changes</option>
+                        <option value="AI_DECISION">AI Decisions</option>
+                        <option value="SIGNAL">Signal Events</option>
+                    </select>
+                    <select id="log-limit" onchange="updateLogLimit()" class="log-filter-select">
+                        <option value="100">Last 100 logs</option>
+                        <option value="200">Last 200 logs</option>
+                        <option value="500">Last 500 logs</option>
+                        <option value="1000" selected>All logs (1000+)</option>
+                    </select>
+                </div>
+                <div class="log-stats">
+                    <span id="log-count">Logs: 0</span> | 
+                    <span id="last-update">Last Update: --</span>
+                </div>
+            </div>
+            
+            <!-- Live Train Status Grid -->
+            <div class="live-train-grid">
+                <div class="train-summary-card">
+                    <h4>🚂 Active Trains</h4>
+                    <div class="train-summary-content" id="active-trains-summary">
+                        Loading train data...
+                    </div>
+                </div>
+                
+                <div class="train-summary-card">
+                    <h4>🚉 Station Activity</h4>
+                    <div class="train-summary-content" id="station-activity-summary">
+                        Loading station data...
+                    </div>
+                </div>
+                
+                <div class="train-summary-card">
+                    <h4>🚦 Signal Status</h4>
+                    <div class="train-summary-content" id="signal-status-summary">
+                        Loading signal data...
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Live Log Stream -->
+            <div class="log-stream-container">
+                <div class="log-stream-header">
+                    <h3>📊 Real-time Train Events</h3>
+                    <div class="train-event-controls">
+                        <div class="event-filters">
+                            <button class="event-filter-btn active" data-filter="all">All Events</button>
+                            <button class="event-filter-btn" data-filter="arrival">Arrivals</button>
+                            <button class="event-filter-btn" data-filter="departure">Departures</button>
+                            <button class="event-filter-btn" data-filter="delay">Delays</button>
+                            <button class="event-filter-btn" data-filter="platform">Platform Changes</button>
+                        </div>
+                        <button id="refresh-events-btn" onclick="refreshTrainEvents(true)">
+                            <span class="refresh-icon">🔄</span> Refresh
+                        </button>
+                    </div>
+                </div>
+                <div class="log-stream train-events-list" id="train-events-container">
+                    <div class="log-entry info">
+                        <div class="log-time">--:--:--</div>
+                        <div class="log-content">
+                            <div class="log-header">🔄 Loading Events</div>
+                            <div class="log-details">Fetching latest train events...</div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Scroll to Bottom Button - Hidden initially, shown when scrolled up -->
+                <button id="events-scroll-to-bottom" class="scroll-to-bottom-btn" onclick="scrollToBottomEvents()">
+                    ⬇️ New Events
+                </button>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -3066,19 +4705,834 @@ DASHBOARD_TEMPLATE = '''
         let trainMarkers = {};
         let currentTab = 'live';
         let isSimulationRunning = false;
+        let autoRefreshLogs = true;
+        let logFilter = 'all';
+        
+        // Train events tracking
+        let trainEventBuffer = [];
+        let lastEventTimestamp = null;
+        let trainEventsInterval = null;
+        let autoRefreshEvents = true;
+        let trainEventFilter = 'all';
+        let userScrolledEvents = false;
         
         // Initialize dashboard
         document.addEventListener('DOMContentLoaded', function() {
             initMap();
             checkSimulationStatus();
+            // Initialize AI decision system
+            initializeAISystem();
+            
+            // Set up train events
+            initTrainEvents();
+            
+            // Set up event filter buttons
+            document.querySelectorAll('.event-filter-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    document.querySelectorAll('.event-filter-btn').forEach(b => b.classList.remove('active'));
+                    this.classList.add('active');
+                    trainEventFilter = this.dataset.filter;
+                    updateTrainEventsDisplay();
+                });
+            });
+            
             setInterval(function() {
                 if (isSimulationRunning) {
                     refreshData();
                     simulateAILogs();
+                    
+                    // Update live logs if on that tab
+                    if (currentTab === 'live-logs') {
+                        updateLiveLogs();
+                        updateTrainSummaries();
+                        
+                        // Auto-refresh train events
+                        if (autoRefreshEvents) {
+                            refreshTrainEvents();
+                        }
+                    }
                 }
                 checkSimulationStatus();
-            }, 3000); // Refresh every 3 seconds
+            }, 2000); // Refresh every 2 seconds for real-time feel
         });
+        
+        // Train Events functions
+        function initTrainEvents() {
+            console.log('📊 Initializing Train Events...');
+            
+            // Monitor scroll position
+            const eventsContainer = document.getElementById('train-events-container');
+            if (eventsContainer) {
+                eventsContainer.addEventListener('scroll', function() {
+                    const isAtBottom = this.scrollHeight - this.scrollTop <= this.clientHeight + 30;
+                    userScrolledEvents = !isAtBottom;
+                    
+                    // Show/hide scroll to bottom button
+                    document.getElementById('events-scroll-to-bottom').style.display = 
+                        userScrolledEvents ? 'block' : 'none';
+                });
+            }
+            
+            // Initial load
+            refreshTrainEvents(true);
+        }
+        
+        function refreshTrainEvents(forceRefresh = false) {
+            // Show refreshing animation
+            const refreshBtn = document.getElementById('refresh-events-btn');
+            if (refreshBtn) refreshBtn.classList.add('refreshing');
+            
+            // Force refresh if requested
+            lastEventTimestamp = forceRefresh ? null : lastEventTimestamp;
+            
+            fetch('/api/train-events')
+                .then(response => response.json())
+                .then(data => {
+                    // Find new events
+                    const newEvents = data.events.filter(event => {
+                        return !lastEventTimestamp || new Date(event.timestamp) > new Date(lastEventTimestamp);
+                    });
+                    
+                    // Add new events to buffer with deduplication
+                    const existingIds = new Set(trainEventBuffer.map(event => event.id));
+                    const uniqueNewEvents = newEvents.filter(event => !existingIds.has(event.id));
+                    trainEventBuffer = trainEventBuffer.concat(uniqueNewEvents);
+                    
+                    // Keep buffer manageable size
+                    if (trainEventBuffer.length > 100) {
+                        trainEventBuffer = trainEventBuffer.slice(-100);
+                    }
+                    
+                    // Sort by timestamp (newest first)
+                    trainEventBuffer.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                    
+                    // Update last timestamp if we have events
+                    if (data.events.length > 0) {
+                        lastEventTimestamp = data.events[data.events.length - 1].timestamp;
+                    }
+                    
+                    // Remember scroll position
+                    const eventsContainer = document.getElementById('train-events-container');
+                    if (eventsContainer) {
+                        const scrollPos = eventsContainer.scrollTop;
+                        const isAtBottom = eventsContainer.scrollHeight - eventsContainer.scrollTop <= eventsContainer.clientHeight + 5;
+                        
+                        // Update display
+                        if (uniqueNewEvents.length > 0 || forceRefresh) {
+                            updateTrainEventsDisplay(isAtBottom, scrollPos);
+                        }
+                    }
+                    
+                    // Remove refreshing animation
+                    if (refreshBtn) refreshBtn.classList.remove('refreshing');
+                })
+                .catch(error => {
+                    console.error('Error loading train events:', error);
+                    if (refreshBtn) refreshBtn.classList.remove('refreshing');
+                    
+                    // Only show error if container is empty to avoid disruption
+                    const eventsContainer = document.getElementById('train-events-container');
+                    if (eventsContainer && (eventsContainer.children.length === 0 || forceRefresh)) {
+                        eventsContainer.innerHTML = `
+                            <div class="error-message">
+                                <div class="error-icon">❌</div>
+                                <div class="error-text">Error loading events: ${error.message}</div>
+                            </div>
+                        `;
+                    }
+                });
+        }
+        
+        function updateTrainEventsDisplay(isAtBottom = false, previousScrollPos = 0) {
+            const eventsContainer = document.getElementById('train-events-container');
+            if (!eventsContainer) return;
+            
+            // Filter events based on current filter
+            const filteredEvents = trainEventBuffer.filter(event => {
+                if (trainEventFilter === 'all') return true;
+                
+                // Map event types to filters
+                const category = event.category?.toLowerCase() || '';
+                const details = (event.details?.toLowerCase() || '').toString();
+                const message = (event.message?.toLowerCase() || '').toString();
+                
+                switch(trainEventFilter) {
+                    case 'arrival':
+                        return message.includes('arriv') || details.includes('arriv') || category === 'arrival';
+                    case 'departure':
+                        return message.includes('depart') || details.includes('depart') || category === 'departure';
+                    case 'delay':
+                        return message.includes('delay') || details.includes('delay') || category === 'delay';
+                    case 'platform':
+                        return message.includes('platform') || details.includes('platform') || category === 'platform';
+                    default:
+                        return true;
+                }
+            });
+            
+            // Show message if no matching events
+            if (filteredEvents.length === 0) {
+                eventsContainer.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">🔍</div>
+                        <div class="empty-message">No ${trainEventFilter !== 'all' ? trainEventFilter : ''} events found</div>
+                        <div class="empty-help">Try changing the filter or wait for new events</div>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Generate event cards
+            const eventsHtml = filteredEvents.map(event => {
+                // Extract train details
+                const trainDetails = event.train_details || {};
+                const trainName = trainDetails.name || event.train_id || 'Unknown Train';
+                const trainNumber = trainDetails.number || 'N/A';
+                
+                // Determine event type for styling
+                let eventType = 'general';
+                let eventIcon = '📋';
+                
+                const message = ((event.message || '') + '').toLowerCase();
+                
+                if (message.includes('arriv')) {
+                    eventType = 'arrival';
+                    eventIcon = '🏁';
+                } else if (message.includes('depart')) {
+                    eventType = 'departure';
+                    eventIcon = '🚀';
+                } else if (message.includes('delay')) {
+                    eventType = 'delay';
+                    eventIcon = '⏰';
+                } else if (message.includes('platform')) {
+                    eventType = 'platform-change';
+                    eventIcon = '↔️';
+                } else if (message.includes('speed')) {
+                    eventIcon = '🚄';
+                } else if (message.includes('signal')) {
+                    eventIcon = '🚦';
+                }
+                
+                // Format timestamp
+                const timestamp = new Date(event.timestamp).toLocaleTimeString();
+                
+                // Build detailed info
+                let infoItems = [];
+                
+                if (trainDetails.operational?.status) {
+                    infoItems.push(`
+                        <div class="train-event-info-item">
+                            <span class="info-icon">🚦</span> Status: ${trainDetails.operational.status}
+                        </div>
+                    `);
+                }
+                
+                if (trainDetails.current_speed !== undefined) {
+                    infoItems.push(`
+                        <div class="train-event-info-item">
+                            <span class="info-icon">🚄</span> ${trainDetails.current_speed.toFixed(1)} km/h
+                        </div>
+                    `);
+                }
+                
+                if (trainDetails.operational?.delay_minutes !== undefined && trainDetails.operational.delay_minutes > 0) {
+                    infoItems.push(`
+                        <div class="train-event-info-item delay-info">
+                            <span class="info-icon">⏱️</span> Delay: +${trainDetails.operational.delay_minutes} min
+                        </div>
+                    `);
+                }
+                
+                if (trainDetails.position?.progress !== undefined) {
+                    infoItems.push(`
+                        <div class="train-event-info-item">
+                            <span class="info-icon">📊</span> Progress: ${(trainDetails.position.progress * 100).toFixed(1)}%
+                        </div>
+                    `);
+                }
+                
+                // Route info
+                let routeInfo = '';
+                if (trainDetails.origin && trainDetails.destination) {
+                    routeInfo = `
+                        <div class="train-event-route">
+                            ${trainDetails.origin} → ${trainDetails.destination}
+                        </div>
+                    `;
+                }
+                
+                // Build the event card
+                return `
+                    <div class="train-event-card ${eventType}" data-id="${event.id}" data-timestamp="${event.timestamp}">
+                        <div class="train-event-header">
+                            <div class="train-event-time">${timestamp}</div>
+                            <div class="train-event-title">${eventIcon} ${trainNumber} ${trainName}</div>
+                        </div>
+                        ${routeInfo}
+                        <div class="train-event-details">
+                            ${event.message || event.details || 'Event recorded'}
+                        </div>
+                        <div class="train-event-info">
+                            ${infoItems.join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            // Create a temp container for new events
+            const tempContainer = document.createElement('div');
+            tempContainer.innerHTML = eventsHtml;
+            
+            // Check if we're doing a complete refresh or adding events
+            if (eventsContainer.children.length === 0 || eventsContainer.querySelector('.error-message') || eventsContainer.querySelector('.empty-state')) {
+                // Complete refresh
+                eventsContainer.innerHTML = eventsHtml;
+            } else {
+                // Compare current and new events to smoothly update
+                const oldEntries = Array.from(eventsContainer.children);
+                const oldIds = new Set(oldEntries.map(entry => entry.dataset?.id));
+                const newEntries = Array.from(tempContainer.children);
+                
+                // Find entries to add (new ones)
+                const entriesToAdd = newEntries.filter(entry => entry.dataset?.id && !oldIds.has(entry.dataset.id));
+                
+                // Add new entries with animation
+                if (entriesToAdd.length > 0) {
+                    entriesToAdd.forEach(entry => {
+                        entry.classList.add('event-new');
+                        eventsContainer.insertBefore(entry, eventsContainer.firstChild);
+                        
+                        // Trigger animation
+                        setTimeout(() => {
+                            entry.classList.remove('event-new');
+                        }, 10);
+                    });
+                }
+            }
+            
+            // Restore scroll position based on user preference
+            setTimeout(() => {
+                if (isAtBottom && !userScrolledEvents) {
+                    // Scroll to bottom for new content if user was at bottom
+                    eventsContainer.scrollTop = eventsContainer.scrollHeight;
+                } else if (!userScrolledEvents) {
+                    // Maintain previous position if user hasn't scrolled
+                    eventsContainer.scrollTop = previousScrollPos;
+                }
+            }, 10);
+        }
+        
+        function scrollToBottomEvents() {
+            const eventsContainer = document.getElementById('train-events-container');
+            if (eventsContainer) {
+                eventsContainer.scrollTop = eventsContainer.scrollHeight;
+                const scrollBtn = document.getElementById('events-scroll-to-bottom');
+                if (scrollBtn) scrollBtn.style.display = 'none';
+                userScrolledEvents = false;
+            }
+        }
+        
+        // Live Logs functionality
+        function initializeLiveLogs() {
+            console.log('📋 Initializing Live Logs...');
+            if (isSimulationRunning) {
+                updateLiveLogs();
+                updateTrainSummaries();
+            }
+        }
+        
+        function toggleAutoRefresh() {
+            autoRefreshLogs = !autoRefreshLogs;
+            const btn = document.getElementById('auto-refresh-btn');
+            btn.textContent = autoRefreshLogs ? '🔄 Auto Refresh: ON' : '⏸️ Auto Refresh: OFF';
+            btn.style.background = autoRefreshLogs ? '#6c757d' : '#dc3545';
+        }
+        
+        function clearLogs() {
+            const logStream = document.getElementById('live-log-stream');
+            logStream.innerHTML = `
+                <div class="log-entry info">
+                    <div class="log-time">${new Date().toLocaleTimeString()}</div>
+                    <div class="log-content">
+                        <div class="log-header">🗑️ Logs Cleared</div>
+                        <div class="log-details">Log history has been cleared by user</div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('log-count').textContent = 'Logs: 1';
+        }
+        
+        function filterLogs() {
+            logFilter = document.getElementById('log-filter').value;
+            updateLiveLogs();
+        }
+        
+        async function updateLiveLogs() {
+            if (!autoRefreshLogs || currentTab !== 'live-logs') return;
+            
+            try {
+                const response = await fetch('/api/live-logs');
+                const logs = await response.json();
+                
+                const logStream = document.getElementById('live-log-stream');
+                
+                // Clear existing logs
+                logStream.innerHTML = '';
+                
+                // Filter logs based on selection
+                let filteredLogs = logs;
+                if (logFilter !== 'all') {
+                    filteredLogs = logs.filter(log => log.event_type === logFilter);
+                }
+                
+                // Display latest 50 logs
+                filteredLogs.slice(-50).reverse().forEach(log => {
+                    const logEntry = createLogEntry(log);
+                    logStream.appendChild(logEntry);
+                });
+                
+                // Update stats
+                document.getElementById('log-count').textContent = `Logs: ${filteredLogs.length}`;
+                document.getElementById('last-update').textContent = `Last Update: ${new Date().toLocaleTimeString()}`;
+                
+            } catch (error) {
+                console.error('Error fetching live logs:', error);
+            }
+        }
+        
+        function createLogEntry(log) {
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${getLogClass(log.event_type)}`;
+            
+            const time = new Date(log.timestamp).toLocaleTimeString();
+            const trainDetails = log.train_details || {};
+            
+            entry.innerHTML = `
+                <div class="log-time">${time}</div>
+                <div class="log-content">
+                    <div class="log-header">
+                        ${getEventIcon(log.event_type)} ${log.event_type.replace('_', ' ')}
+                        ${trainDetails.number ? `<span class="train-badge">${trainDetails.number}</span>` : ''}
+                        ${trainDetails.status ? `<span class="status-badge ${trainDetails.status.toLowerCase()}">${trainDetails.status}</span>` : ''}
+                    </div>
+                    <div class="log-details">
+                        ${log.details}
+                        ${trainDetails.origin && trainDetails.destination ? 
+                            `<br><small>📍 Route: ${trainDetails.origin} → ${trainDetails.destination}</small>` : ''}
+                        ${trainDetails.current_speed ? 
+                            `<br><small>🚄 Speed: ${Math.round(trainDetails.current_speed)} km/h | Progress: ${Math.round((trainDetails.position?.progress || 0) * 100)}%</small>` : ''}
+                    </div>
+                </div>
+            `;
+            
+            return entry;
+        }
+        
+        function getLogClass(eventType) {
+            switch(eventType) {
+                case 'MOVEMENT': return 'movement';
+                case 'STATUS_CHANGE': return 'status';
+                case 'SPEED_CHANGE': return 'speed';
+                case 'AI_DECISION': return 'ai';
+                case 'SIGNAL': return 'signal';
+                default: return 'info';
+            }
+        }
+        
+        function getEventIcon(eventType) {
+            switch(eventType) {
+                case 'MOVEMENT': return '🚂';
+                case 'STATUS_CHANGE': return '📊';
+                case 'SPEED_CHANGE': return '⚡';
+                case 'AI_DECISION': return '🤖';
+                case 'SIGNAL': return '🚦';
+                default: return 'ℹ️';
+            }
+        }
+        
+        async function updateTrainSummaries() {
+            if (currentTab !== 'live-logs') return;
+            
+            try {
+                const [trainsResponse, statsResponse] = await Promise.all([
+                    fetch('/api/trains'),
+                    fetch('/api/stats')
+                ]);
+                
+                const trains = await trainsResponse.json();
+                const stats = await statsResponse.json();
+                
+                // Update active trains summary
+                const activeTrainsDiv = document.getElementById('active-trains-summary');
+                const activeTrains = Object.values(trains).filter(t => t.status === 'MOVING');
+                const stationTrains = Object.values(trains).filter(t => t.status === 'AT_STATION');
+                const emergencyTrains = Object.values(trains).filter(t => t.status === 'EMERGENCY_STOP');
+                
+                activeTrainsDiv.innerHTML = `
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: center;">
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold; color: #28a745;">${activeTrains.length}</div>
+                            <div style="font-size: 12px; color: #6c757d;">Moving</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold; color: #ffc107;">${stationTrains.length}</div>
+                            <div style="font-size: 12px; color: #6c757d;">At Station</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold; color: #dc3545;">${emergencyTrains.length}</div>
+                            <div style="font-size: 12px; color: #6c757d;">Emergency</div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #e9ecef;">
+                        <small style="color: #6c757d;">
+                            Average Speed: ${Math.round(stats.average_speed || 0)} km/h | 
+                            On-time: ${Math.round(stats.on_time_percentage || 0)}%
+                        </small>
+                    </div>
+                `;
+                
+                // Update station activity (simplified)
+                const stationActivityDiv = document.getElementById('station-activity-summary');
+                stationActivityDiv.innerHTML = `
+                    <div>
+                        <div style="margin-bottom: 8px;">
+                            <strong>🚉 Station Operations</strong>
+                        </div>
+                        <div style="font-size: 14px; line-height: 1.6;">
+                            • Active stations: ${Object.keys(trains).length > 10 ? '15+' : '8'}<br>
+                            • Avg. dwell time: 2.5 min<br>
+                            • Platform utilization: 78%<br>
+                            • Passenger boarding: Active
+                        </div>
+                    </div>
+                `;
+                
+                // Update signal status
+                const signalStatusDiv = document.getElementById('signal-status-summary');
+                const greenSignals = Object.values(trains).filter(t => t.signal === 'GREEN').length;
+                const yellowSignals = Object.values(trains).filter(t => t.signal === 'YELLOW').length;
+                const redSignals = Object.values(trains).filter(t => t.signal === 'RED').length;
+                
+                signalStatusDiv.innerHTML = `
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;">
+                        <div style="padding: 8px; background: #d4edda; border-radius: 6px;">
+                            <div style="font-weight: bold; color: #155724;">${greenSignals}</div>
+                            <div style="font-size: 12px;">Green</div>
+                        </div>
+                        <div style="padding: 8px; background: #fff3cd; border-radius: 6px;">
+                            <div style="font-weight: bold; color: #856404;">${yellowSignals}</div>
+                            <div style="font-size: 12px;">Yellow</div>
+                        </div>
+                        <div style="padding: 8px; background: #f8d7da; border-radius: 6px;">
+                            <div style="font-weight: bold; color: #721c24;">${redSignals}</div>
+                            <div style="font-size: 12px;">Red</div>
+                        </div>
+                    </div>
+                `;
+                
+            } catch (error) {
+                console.error('Error updating train summaries:', error);
+            }
+        }
+        
+        // Live Logs functionality with smooth updates
+        let lastLogTimestamp = null;
+        let logBuffer = [];
+        let maxLogs = 1000; // Increased from 50 to 1000 to show more logs
+        let userScrolled = false; // Track if user has manually scrolled
+        
+        function initializeLiveLogs() {
+            console.log('📋 Initializing Live Logs...');
+            loadLiveLogs();
+            
+            // Monitor user scroll activity
+            const logsContainer = document.getElementById('live-log-stream');
+            logsContainer.addEventListener('scroll', () => {
+                // Set flag when user manually scrolls
+                userScrolled = true;
+                // Reset flag if scrolled to top or bottom
+                if (logsContainer.scrollTop === 0 || 
+                    logsContainer.scrollHeight - logsContainer.scrollTop === logsContainer.clientHeight) {
+                    userScrolled = false;
+                }
+                
+                // Show "back to bottom" button if scrolled away from bottom
+                const scrollButton = document.getElementById('scroll-to-bottom');
+                if (logsContainer.scrollHeight - logsContainer.scrollTop > logsContainer.clientHeight + 50) {
+                    scrollButton.style.display = 'block';
+                } else {
+                    scrollButton.style.display = 'none';
+                }
+            });
+            
+            // Refresh logs every 3 seconds without disrupting experience
+            setInterval(() => {
+                if (autoRefreshLogs) {
+                    loadLiveLogs();
+                }
+            }, 3000);
+        }
+        
+        function loadLiveLogs() {
+            // Remember scroll position before update
+            const logsContainer = document.getElementById('live-log-stream');
+            const scrollPos = logsContainer.scrollTop;
+            const isAtBottom = logsContainer.scrollHeight - logsContainer.scrollTop <= logsContainer.clientHeight + 5;
+            
+            fetch('/api/live-logs?count=1000') // Request all available logs (up to 1000)
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.logs || data.logs.length === 0) {
+                        if (logBuffer.length === 0) {
+                            logsContainer.innerHTML = `
+                                <div style="text-align: center; padding: 40px; color: #666;">
+                                    <h4>📋 No logs available</h4>
+                                    <p>Waiting for train events...</p>
+                                    <div style="margin-top: 10px;">
+                                        <small>Make sure simulation is running</small>
+                                    </div>
+                                </div>
+                            `;
+                        }
+                        return;
+                    }
+                    
+                    // Find new logs since last update (with safety check for timestamp format)
+                    const newLogs = data.logs.filter(log => {
+                        return !lastLogTimestamp || new Date(log.timestamp) > new Date(lastLogTimestamp);
+                    });
+                    
+                    // Add new logs to buffer with unique timestamp check to avoid duplicates
+                    const existingTimestamps = new Set(logBuffer.map(log => log.timestamp));
+                    const uniqueNewLogs = newLogs.filter(log => !existingTimestamps.has(log.timestamp));
+                    logBuffer = logBuffer.concat(uniqueNewLogs);
+                    
+                    // Keep buffer within limits but large enough to show history
+                    if (logBuffer.length > maxLogs) {
+                        logBuffer = logBuffer.slice(-maxLogs);
+                    }
+                    
+                    // Sort by timestamp (newest first)
+                    logBuffer.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                    
+                    // Update last timestamp if we have new logs
+                    if (data.logs.length > 0) {
+                        lastLogTimestamp = data.logs[data.logs.length - 1].timestamp;
+                    }
+                    
+                    // Update log count and timestamp
+                    document.getElementById('log-count').textContent = `Logs: ${logBuffer.length}`;
+                    document.getElementById('last-update').textContent = `Last Update: ${new Date().toLocaleTimeString()}`;
+                    
+                    // Only update display if there are new logs or if container is empty
+                    if (uniqueNewLogs.length > 0 || logsContainer.children.length === 0) {
+                        updateLogDisplay(isAtBottom, scrollPos);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading live logs:', error);
+                    // Only show error if container is empty to avoid blinking
+                    if (document.getElementById('live-log-stream').children.length === 0) {
+                        document.getElementById('live-log-stream').innerHTML = `
+                            <div style="text-align: center; padding: 40px; color: #e74c3c;">
+                                <h4>❌ Error loading logs</h4>
+                                <p>Unable to fetch live logs: ${error.message}</p>
+                                <div style="margin-top: 10px;">
+                                    <small>Check console for more details</small>
+                                </div>
+                            </div>
+                        `;
+                    }
+                });
+        }
+        
+        function updateLogDisplay(isAtBottom = false, previousScrollPos = 0) {
+            const logsContainer = document.getElementById('live-log-stream');
+            const currentFilter = document.getElementById('log-filter').value;
+            
+            // Filter logs based on current filter
+            const filteredLogs = logBuffer.filter(log => {
+                return currentFilter === 'all' || log.event_type === currentFilter;
+            });
+            
+            // Generate HTML for all logs
+            const logsHtml = filteredLogs.map(log => {
+                const timestamp = new Date(log.timestamp).toLocaleTimeString();
+                const trainDetails = log.train_details || {};
+                const trainName = trainDetails.name || log.train_id;
+                const trainNumber = trainDetails.number || 'N/A';
+                const origin = trainDetails.origin || 'Unknown';
+                const destination = trainDetails.destination || 'Unknown';
+                
+                let logIcon = '📝';
+                let logColor = '#333';
+                let logClass = 'info';
+                
+                switch(log.event_type) {
+                    case 'MOVEMENT':
+                        logIcon = '🚂';
+                        logColor = '#3498db';
+                        logClass = 'movement';
+                        break;
+                    case 'STATUS_CHANGE':
+                        logIcon = '📊';
+                        logColor = '#9b59b6';
+                        logClass = 'status';
+                        break;
+                    case 'SPEED_CHANGE':
+                        logIcon = '⚡';
+                        logColor = '#f39c12';
+                        logClass = 'speed';
+                        break;
+                    case 'AI_DECISION':
+                        logIcon = '🤖';
+                        logColor = '#e74c3c';
+                        logClass = 'ai';
+                        break;
+                    case 'SIGNAL':
+                        logIcon = '🚦';
+                        logColor = '#27ae60';
+                        logClass = 'signal';
+                        break;
+                    case 'EMERGENCY':
+                        logIcon = '🚨';
+                        logColor = '#e74c3c';
+                        logClass = 'emergency';
+                        break;
+                    default:
+                        logIcon = 'ℹ️';
+                        logColor = '#95a5a6';
+                        logClass = 'info';
+                }
+                
+                return `
+                    <div class="log-entry ${logClass}" data-type="${log.event_type}" data-timestamp="${log.timestamp}">
+                        <div class="log-time">${timestamp}</div>
+                        <div class="log-content">
+                            <div class="log-header" style="color: ${logColor};">
+                                ${logIcon} ${trainNumber} ${trainName}
+                                <span class="log-route">${origin} → ${destination}</span>
+                            </div>
+                            <div class="log-details">${log.details || log.message}</div>
+                            ${trainDetails.position ? `
+                                <div class="log-metrics">
+                                    🚄 ${trainDetails.current_speed?.toFixed(1) || 'N/A'} km/h |
+                                    📊 ${((trainDetails.position?.progress || 0) * 100).toFixed(1)}% |
+                                    👥 ${trainDetails.passengers?.current || 'N/A'} passengers
+                                    ${trainDetails.operational?.delay_minutes > 0 ? ` | ⏰ +${trainDetails.operational.delay_minutes} min` : ''}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            // Create a temporary container for the new logs
+            const tempContainer = document.createElement('div');
+            tempContainer.innerHTML = logsHtml;
+            
+            // Apply smooth updates without flicker
+            const oldEntries = Array.from(logsContainer.children);
+            
+            // Compare entries to find ones to add or update
+            const oldTimestamps = new Set(oldEntries.map(entry => entry.dataset.timestamp));
+            const newEntries = Array.from(tempContainer.children);
+            
+            // Find entries to add (new ones)
+            const entriesToAdd = newEntries.filter(entry => !oldTimestamps.has(entry.dataset.timestamp));
+            
+            // Smoothly add new entries with animation
+            if (entriesToAdd.length > 0 && oldEntries.length > 0) {
+                // Add new entries with animation
+                entriesToAdd.forEach(entry => {
+                    entry.classList.add('log-entry-new');
+                    logsContainer.insertBefore(entry, logsContainer.firstChild);
+                    
+                    // Trigger animation
+                    setTimeout(() => {
+                        entry.classList.remove('log-entry-new');
+                        entry.classList.add('log-entry-visible');
+                    }, 10);
+                });
+            } else {
+                // Just replace everything if it's first load or major change
+                logsContainer.innerHTML = logsHtml;
+                
+                // Apply fade-in to all entries
+                Array.from(logsContainer.children).forEach(entry => {
+                    entry.classList.add('log-entry-visible');
+                });
+            }
+            
+            // Restore scroll position based on user preference
+            setTimeout(() => {
+                if (isAtBottom && !userScrolled) {
+                    // Scroll to bottom for new content if user was at bottom
+                    logsContainer.scrollTop = logsContainer.scrollHeight;
+                } else if (!userScrolled) {
+                    // Maintain previous position if user hasn't scrolled
+                    logsContainer.scrollTop = previousScrollPos;
+                }
+                // Otherwise, keep current position (user scrolled manually)
+            }, 10);
+        }
+        
+        // Live Logs control functions
+        function toggleAutoRefresh() {
+            autoRefreshLogs = !autoRefreshLogs;
+            const btn = document.getElementById('auto-refresh-btn');
+            btn.textContent = `🔄 Auto Refresh: ${autoRefreshLogs ? 'ON' : 'OFF'}`;
+            btn.style.backgroundColor = autoRefreshLogs ? '#27ae60' : '#95a5a6';
+            
+            if (autoRefreshLogs) {
+                // Restart the interval
+                loadLiveLogs();
+            }
+        }
+        
+        function clearLogs() {
+            logBuffer = [];
+            lastLogTimestamp = null;
+            
+            document.getElementById('live-log-stream').innerHTML = `
+                <div class="log-entry info">
+                    <div class="log-time">${new Date().toLocaleTimeString()}</div>
+                    <div class="log-content">
+                        <div class="log-header">🗑️ Logs Cleared</div>
+                        <div class="log-details">Log display cleared. New events will appear here...</div>
+                    </div>
+                </div>
+            `;
+            
+            // Update counters
+            document.getElementById('log-count').textContent = 'Logs: 0';
+            document.getElementById('last-update').textContent = `Cleared: ${new Date().toLocaleTimeString()}`;
+        }
+        
+        function filterLogs() {
+            // Just trigger a display update with the new filter
+            updateLogDisplay();
+        }
+        
+        function updateLogLimit() {
+            maxLogs = parseInt(document.getElementById('log-limit').value);
+            console.log(`Log limit updated to ${maxLogs}`);
+            // Force refresh with new limit
+            refreshLogs(true);
+        }
+        
+        function refreshLogs(forceRefresh = false) {
+            // Force refresh of logs
+            lastLogTimestamp = forceRefresh ? null : lastLogTimestamp;
+            loadLiveLogs();
+        }
+        
+        function scrollToBottom() {
+            const logsContainer = document.getElementById('live-log-stream');
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+            document.getElementById('scroll-to-bottom').style.display = 'none';
+            userScrolled = false;
+        }
         
         function showAlert(message, type = 'info') {
             const alertContainer = document.getElementById('alert-container');
@@ -3184,6 +5638,8 @@ DASHBOARD_TEMPLATE = '''
                 refreshTrainList();
             } else if (tabName === 'ai-decisions' && isSimulationRunning) {
                 refreshAIDecisions();
+            } else if (tabName === 'live-logs') {
+                initializeLiveLogs();
             }
         }
         
@@ -3424,34 +5880,90 @@ DASHBOARD_TEMPLATE = '''
             });
             trainMarkers = {};
             
-            // Add new markers - trains should now be distributed across different tracks
+            // Add new markers - trains with vehicle icons like Uber/Google Maps
             Object.values(trains).forEach(train => {
                 if (train.lat && train.lon && !isNaN(train.lat) && !isNaN(train.lon)) {
-                    // Create a more visible train marker
-                    const marker = L.circleMarker([train.lat, train.lon], {
-                        radius: 6,
-                        fillColor: getTrainColor(train.type),
-                        color: '#ffffff',
-                        weight: 2,
-                        opacity: 1,
-                        fillOpacity: 0.9
+                    // Create custom train icon based on type
+                    const trainIcon = L.divIcon({
+                        className: 'train-marker',
+                        html: getTrainIcon(train.type, train.status),
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12],
+                        popupAnchor: [0, -12]
+                    });
+                    
+                    // Create marker with custom icon
+                    const marker = L.marker([train.lat, train.lon], {
+                        icon: trainIcon,
+                        zIndexOffset: 1000 // Keep trains on top
                     }).addTo(map);
                     
-                    // Enhanced popup with more details
+                    // Enhanced popup with comprehensive train details
                     marker.bindPopup(`
-                        <div style="color: black; min-width: 250px;">
-                            <h6 style="margin-bottom: 10px; color: #2c3e50;">🚂 ${train.name} (${train.number})</h6>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 0.9em;">
-                                <div><strong>Type:</strong> ${train.type}</div>
-                                <div><strong>Speed:</strong> ${Math.round(train.speed)} km/h</div>
-                                <div><strong>Status:</strong> <span style="color: ${getStatusColor(train.status)}">${train.status}</span></div>
-                                <div><strong>Delay:</strong> ${train.delay > 0 ? '+' : ''}${train.delay} min</div>
-                                <div><strong>Progress:</strong> ${Math.round(train.progress * 100)}%</div>
-                                <div><strong>Passengers:</strong> ${train.passengers}</div>
-                                <div style="grid-column: 1 / -1;"><strong>Route:</strong> ${train.origin} → ${train.destination}</div>
-                                <div style="grid-column: 1 / -1;"><strong>AI Status:</strong> ${train.last_ai_decision}</div>
-                                <div style="grid-column: 1 / -1;"><strong>Risk Level:</strong> <span style="color: ${getRiskColor(train.risk_level)}">${train.risk_level}</span></div>
-                                <div style="grid-column: 1 / -1;"><strong>AI Interventions:</strong> ${train.ai_interventions}</div>
+                        <div style="color: black; min-width: 300px; font-family: Inter, sans-serif;">
+                            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 12px; margin: -10px -10px 12px -10px; border-radius: 8px 8px 0 0;">
+                                <h5 style="margin: 0; font-size: 16px; font-weight: 600;">🚂 ${train.name}</h5>
+                                <div style="font-size: 14px; opacity: 0.9; margin-top: 4px;">${train.number} • ${train.type}</div>
+                            </div>
+                            
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; margin-bottom: 12px;">
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 16px;">🚄</span>
+                                    <div>
+                                        <div style="font-weight: 500;">${Math.round(train.speed)} km/h</div>
+                                        <div style="color: #666; font-size: 11px;">Speed</div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 16px;">📊</span>
+                                    <div>
+                                        <div style="color: ${getStatusColor(train.status)}; font-weight: 500;">${train.status}</div>
+                                        <div style="color: #666; font-size: 11px;">Status</div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 16px;">⏰</span>
+                                    <div>
+                                        <div style="color: ${train.delay > 5 ? '#e74c3c' : '#27ae60'}; font-weight: 500;">${train.delay > 0 ? '+' : ''}${train.delay} min</div>
+                                        <div style="color: #666; font-size: 11px;">Delay</div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 16px;">👥</span>
+                                    <div>
+                                        <div style="font-weight: 500;">${train.passengers}</div>
+                                        <div style="color: #666; font-size: 11px;">Passengers</div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div style="background: #f8f9fa; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+                                <div style="font-size: 12px; color: #495057; margin-bottom: 4px;">ROUTE</div>
+                                <div style="font-weight: 500; color: #2c3e50;">${train.origin} → ${train.destination}</div>
+                                <div style="margin-top: 6px; font-size: 12px; color: #6c757d;">Progress: ${Math.round(train.progress * 100)}%</div>
+                            </div>
+                            
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px;">
+                                <div>
+                                    <span style="color: #6c757d;">AI Decision:</span><br>
+                                    <span style="font-weight: 500; color: #495057;">${train.last_ai_decision}</span>
+                                </div>
+                                <div>
+                                    <span style="color: #6c757d;">Risk Level:</span><br>
+                                    <span style="color: ${getRiskColor(train.risk_level)}; font-weight: 500;">${train.risk_level}</span>
+                                </div>
+                                <div>
+                                    <span style="color: #6c757d;">Track:</span><br>
+                                    <span style="font-weight: 500; color: #495057;">${train.track_segment || 'Unknown'}</span>
+                                </div>
+                                <div>
+                                    <span style="color: #6c757d;">Signal:</span><br>
+                                    <span style="color: ${getSignalColor(train.signal)}; font-weight: 500;">${train.signal}</span>
+                                </div>
+                            </div>
+                            
+                            <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #dee2e6; font-size: 11px; color: #6c757d; text-align: center;">
+                                AI Interventions: ${train.ai_interventions} • Direction: ${train.direction > 0 ? 'Forward' : 'Reverse'}
                             </div>
                         </div>
                     `);
@@ -3479,6 +5991,81 @@ DASHBOARD_TEMPLATE = '''
                 'HIGH': '#dc3545'
             };
             return colors[riskLevel] || '#6c757d';
+        }
+        
+        // Train icon generator - like Uber/Google Maps vehicle icons
+        function getTrainIcon(trainType, status) {
+            let emoji, color, bgColor;
+            
+            // Choose emoji and colors based on train type
+            switch(trainType) {
+                case 'RAJDHANI':
+                case 'SHATABDI':
+                case 'DURONTO':
+                    emoji = '🚄'; // High-speed train
+                    color = '#ffffff';
+                    bgColor = '#8e44ad'; // Purple for premium
+                    break;
+                case 'EXPRESS':
+                case 'SUPERFAST':
+                    emoji = '🚅'; // Bullet train
+                    color = '#ffffff';
+                    bgColor = '#3498db'; // Blue for express
+                    break;
+                case 'PASSENGER':
+                    emoji = '🚊'; // Light rail
+                    color = '#ffffff';
+                    bgColor = '#27ae60'; // Green for passenger
+                    break;
+                case 'GOODS':
+                case 'FREIGHT':
+                    emoji = '🚂'; // Steam locomotive for freight
+                    color = '#ffffff';
+                    bgColor = '#e67e22'; // Orange for goods
+                    break;
+                default:
+                    emoji = '🚆'; // Regular train
+                    color = '#ffffff';
+                    bgColor = '#34495e'; // Dark blue-gray default
+            }
+            
+            // Adjust appearance based on status
+            if (status === 'EMERGENCY_STOP') {
+                bgColor = '#e74c3c'; // Red for emergency
+                emoji = '🚨';
+            } else if (status === 'AT_STATION') {
+                bgColor = '#f39c12'; // Yellow for station
+            }
+            
+            return `
+                <div style="
+                    width: 24px; 
+                    height: 24px; 
+                    background: ${bgColor}; 
+                    color: ${color}; 
+                    border-radius: 50%; 
+                    display: flex; 
+                    align-items: center; 
+                    justify-content: center; 
+                    font-size: 12px; 
+                    border: 2px solid #ffffff;
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                    cursor: pointer;
+                    transition: transform 0.2s;
+                " onmouseover="this.style.transform='scale(1.2)'" onmouseout="this.style.transform='scale(1)'">
+                    ${emoji}
+                </div>
+            `;
+        }
+        
+        // Enhanced color functions
+        function getSignalColor(signal) {
+            switch(signal) {
+                case 'GREEN': return '#27ae60';
+                case 'YELLOW': return '#f39c12';
+                case 'RED': return '#e74c3c';
+                default: return '#95a5a6';
+            }
         }
         
         function getTrainColor(trainType) {
@@ -3695,27 +6282,163 @@ DASHBOARD_TEMPLATE = '''
             const ctx = document.getElementById('delayChart');
             if (!ctx) return;
             
-            const labels = delayHistory.map(entry => new Date(entry.timestamp).toLocaleTimeString()).slice(-20);
-            const data = delayHistory.map(entry => entry.delay).slice(-20);
+            if (delayHistory.length === 0) {
+                ctx.parentNode.innerHTML = `
+                    <h3>Delay History</h3>
+                    <div class="no-data-message">No delay data available for this train</div>
+                `;
+                return;
+            }
+            
+            // Process the data to show cumulative delays and recovery periods
+            const processedHistory = [];
+            let previousStation = null;
+            
+            // Extract station delay data
+            delayHistory.forEach(entry => {
+                const stationName = entry.station || entry.location || 'Unknown';
+                const timestamp = entry.timestamp;
+                const delayMinutes = entry.delay || 0;
+                const isRecovery = entry.recovery || false;
+                
+                // Only add new entries if we have station information
+                if (stationName && stationName !== previousStation) {
+                    processedHistory.push({
+                        station: stationName,
+                        timestamp: timestamp,
+                        delay: delayMinutes,
+                        isRecovery: isRecovery
+                    });
+                    previousStation = stationName;
+                }
+            });
+            
+            // Limit to the last 10 stations for better visualization
+            const limitedHistory = processedHistory.slice(-10);
+            
+            // Prepare chart data with separate datasets for delays and recoveries
+            const labels = limitedHistory.map(entry => entry.station);
+            const delayData = limitedHistory.map(entry => entry.delay);
+            
+            // Add recovery data as a separate dataset
+            const recoveryData = limitedHistory.map(entry => 
+                entry.isRecovery ? Math.abs(entry.delay) : null);
+            
+            // Calculate annotations for expected vs actual arrival
+            const annotations = {};
+            if (limitedHistory.length > 0) {
+                // Add annotation for the last station with significant delay
+                const significantDelays = limitedHistory.filter(entry => entry.delay > 5);
+                if (significantDelays.length > 0) {
+                    const lastDelay = significantDelays[significantDelays.length - 1];
+                    const index = limitedHistory.findIndex(entry => entry.station === lastDelay.station);
+                    if (index !== -1) {
+                        annotations.significantDelay = {
+                            type: 'line',
+                            xMin: index - 0.3,
+                            xMax: index + 0.3,
+                            yMin: lastDelay.delay - 1,
+                            yMax: lastDelay.delay + 1,
+                            borderColor: 'rgba(255, 99, 132, 0.5)',
+                            borderWidth: 2,
+                            label: {
+                                display: true,
+                                content: `+${lastDelay.delay}m`,
+                                position: 'center',
+                                backgroundColor: 'rgba(255, 99, 132, 0.8)',
+                                color: '#fff',
+                                font: {
+                                    size: 10,
+                                    weight: 'bold'
+                                }
+                            }
+                        };
+                    }
+                }
+            }
             
             new Chart(ctx, {
-                type: 'line',
+                type: 'bar',
                 data: {
                     labels: labels,
-                    datasets: [{
-                        label: 'Delay (minutes)',
-                        data: data,
-                        borderColor: '#e74c3c',
-                        backgroundColor: 'rgba(231, 76, 60, 0.1)',
-                        tension: 0.4,
-                        fill: true
-                    }]
+                    datasets: [
+                        {
+                            label: 'Delay (minutes)',
+                            data: delayData,
+                            backgroundColor: delayData.map(val => val > 0 ? 'rgba(231, 76, 60, 0.6)' : 'rgba(46, 204, 113, 0.6)'),
+                            borderColor: delayData.map(val => val > 0 ? '#e74c3c' : '#2ecc71'),
+                            borderWidth: 1
+                        },
+                        {
+                            label: 'Recovery (minutes gained)',
+                            data: recoveryData,
+                            backgroundColor: 'rgba(46, 204, 113, 0.6)',
+                            borderColor: '#2ecc71',
+                            borderWidth: 1
+                        }
+                    ]
                 },
                 options: {
                     responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    return context[0].label + ' Station';
+                                },
+                                label: function(context) {
+                                    const value = context.raw;
+                                    const datasetIndex = context.datasetIndex;
+                                    if (datasetIndex === 0) {
+                                        return value > 0 
+                                            ? `Delay: ${value} minutes` 
+                                            : value < 0 
+                                                ? `Ahead by ${Math.abs(value)} minutes`
+                                                : 'On time';
+                                    } else {
+                                        return value ? `Recovery: ${value} minutes gained` : '';
+                                    }
+                                }
+                            }
+                        },
+                        annotation: {
+                            annotations: annotations
+                        }
+                    },
                     scales: {
                         y: {
-                            beginAtZero: false
+                            grid: {
+                                color: function(context) {
+                                    if (context.tick.value === 0) {
+                                        return 'rgba(0, 0, 0, 0.2)';
+                                    }
+                                    return 'rgba(0, 0, 0, 0.1)';
+                                },
+                                lineWidth: function(context) {
+                                    if (context.tick.value === 0) {
+                                        return 2;
+                                    }
+                                    return 1;
+                                }
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value + 'm';
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: 'Minutes (+ delay, - ahead)'
+                            }
+                        },
+                        x: {
+                            grid: {
+                                display: false
+                            }
                         }
                     }
                 }
@@ -3726,32 +6449,75 @@ DASHBOARD_TEMPLATE = '''
             const ctx = document.getElementById('progressChart');
             if (!ctx) return;
             
-            const labels = positionHistory.map((entry, index) => `${index + 1}`).slice(-20);
-            const latData = positionHistory.map(entry => entry.lat).slice(-20);
-            const lonData = positionHistory.map(entry => entry.lon).slice(-20);
+            // Use timestamps for better x-axis representation
+            const labels = positionHistory.map(entry => new Date(entry.timestamp).toLocaleTimeString()).slice(-20);
+            
+            // Calculate progress as percentage (0-100%) along route
+            // Using a combination of lat/lon changes to estimate distance traveled
+            const progressData = [];
+            let totalDistance = 0;
+            
+            // Calculate total route distance (simplified)
+            if (positionHistory.length >= 2) {
+                for (let i = 1; i < positionHistory.length; i++) {
+                    const prev = positionHistory[i-1];
+                    const curr = positionHistory[i];
+                    const dist = Math.sqrt(
+                        Math.pow(curr.lat - prev.lat, 2) + 
+                        Math.pow(curr.lon - prev.lon, 2)
+                    );
+                    totalDistance += dist;
+                }
+                
+                // Calculate cumulative progress
+                let cumDistance = 0;
+                for (let i = 0; i < positionHistory.length; i++) {
+                    if (i > 0) {
+                        const prev = positionHistory[i-1];
+                        const curr = positionHistory[i];
+                        const dist = Math.sqrt(
+                            Math.pow(curr.lat - prev.lat, 2) + 
+                            Math.pow(curr.lon - prev.lon, 2)
+                        );
+                        cumDistance += dist;
+                    }
+                    const progress = totalDistance > 0 ? (cumDistance / totalDistance) * 100 : 0;
+                    progressData.push({
+                        timestamp: positionHistory[i].timestamp,
+                        progress: progress
+                    });
+                }
+            }
+            
+            // Get the latest 20 entries
+            const recentLabels = labels.slice(-20);
+            const recentProgress = progressData.slice(-20).map(entry => entry.progress);
             
             new Chart(ctx, {
                 type: 'line',
                 data: {
-                    labels: labels,
+                    labels: recentLabels,
                     datasets: [{
-                        label: 'Latitude',
-                        data: latData,
+                        label: 'Route Progress (%)',
+                        data: recentProgress,
                         borderColor: '#2ecc71',
-                        backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                        backgroundColor: 'rgba(46, 204, 113, 0.2)',
                         tension: 0.4,
-                        fill: false
-                    }, {
-                        label: 'Longitude',
-                        data: lonData,
-                        borderColor: '#f39c12',
-                        backgroundColor: 'rgba(243, 156, 18, 0.1)',
-                        tension: 0.4,
-                        fill: false
+                        fill: true
                     }]
                 },
                 options: {
-                    responsive: true
+                    responsive: true,
+                    scales: {
+                        y: {
+                            min: 0,
+                            max: 100,
+                            title: {
+                                display: true,
+                                text: 'Progress (%)'
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -3813,20 +6579,65 @@ DASHBOARD_TEMPLATE = '''
         // AI Decisions Tab Functions
         let aiLogMessages = [];
         let aiLogFilter = 'all';
+        let aiRefreshInterval = null;
 
+        // Initial refresh and set up recurring updates
+        function initializeAISystem() {
+            // Immediate initial refresh
+            refreshAIDecisions();
+            
+            // Set up recurring updates every 3 seconds
+            aiRefreshInterval = setInterval(() => {
+                if (isSimulationRunning) {
+                    refreshAIDecisions();
+                }
+            }, 3000);
+        }
+
+        // Keep track of already displayed AI decisions to avoid duplicates
+        const processedDecisionIds = new Set();
+        
         function refreshAIDecisions() {
             fetch('/api/ai-decisions')
                 .then(response => response.json())
                 .then(data => {
                     updateAIStatus(data);
-                    if (data.messages) {
-                        addAILogMessages(data.messages);
+                    
+                    // Process new messages and avoid duplicates
+                    if (data.messages && data.messages.length > 0) {
+                        // Create a unique ID for each message to avoid duplicates
+                        const newMessages = data.messages.filter(msg => {
+                            // Create a unique ID using timestamp and message content
+                            const msgId = `${msg.timestamp}-${msg.message}`;
+                            if (!processedDecisionIds.has(msgId)) {
+                                processedDecisionIds.add(msgId);
+                                return true;
+                            }
+                            return false;
+                        });
+                        
+                        // Only update if we have new messages
+                        if (newMessages.length > 0) {
+                            addAILogMessages(newMessages);
+                        }
                     }
+                    
+                    // Add real counts to the AI status cards
+                    document.getElementById('active-conflicts').textContent = data.active_conflicts || 0;
+                    document.getElementById('signal-commands').textContent = data.signal_commands || 0;
+                    document.getElementById('constraint-checks').textContent = data.constraint_checks || 0;
                 })
                 .catch(error => {
                     console.error('Error fetching AI decisions:', error);
                 });
         }
+        
+        // Auto-refresh AI decisions every 3 seconds when tab is active
+        setInterval(() => {
+            if (isSimulationRunning && currentTab === 'ai-decisions') {
+                refreshAIDecisions();
+            }
+        }, 3000);
 
         function updateAIStatus(data) {
             document.getElementById('active-conflicts').textContent = data.active_conflicts || 0;
@@ -3840,27 +6651,106 @@ DASHBOARD_TEMPLATE = '''
 
         function addAILogMessages(messages) {
             messages.forEach(message => {
-                addAILogEntry(message.timestamp, message.message, message.type, message.category);
+                addAILogEntry(message.timestamp, message.message, message.type, message.category, message.train_id, message.details);
             });
         }
 
-        function addAILogEntry(timestamp, message, type = 'info', category = 'system') {
+        function addAILogEntry(timestamp, message, type = 'info', category = 'system', trainId = null, details = null) {
             const logContainer = document.getElementById('ai-decision-log');
             const entry = document.createElement('div');
+            
+            // Add animation classes and type class for styling
             entry.className = `log-entry ${type}`;
-            entry.setAttribute('data-category', category);
             
             const now = new Date().toLocaleTimeString();
+            const formattedTime = timestamp ? new Date(timestamp).toLocaleTimeString() : now;
+            
+            // Format train information if available
+            let trainInfoHtml = '';
+            if (trainId) {
+                trainInfoHtml = `<span class="ai-train-id">Train ${trainId}: </span>`;
+            }
+            
+            // Format additional details if available
+            let detailsHtml = '';
+            if (details) {
+                if (typeof details === 'object') {
+                    // Format object details
+                    detailsHtml = `
+                        <div class="ai-details-container">
+                            ${Object.entries(details).map(([key, value]) => 
+                                `<div class="ai-detail-item">
+                                    <span class="ai-detail-key">${key}:</span>
+                                    <span class="ai-detail-value">${value}</span>
+                                </div>`
+                            ).join('')}
+                        </div>
+                    `;
+                } else {
+                    // Simple string details
+                    detailsHtml = `<div class="ai-details-text">${details}</div>`;
+                }
+            }
+            
+            // Icon based on type
+            const iconMap = {
+                'info': '💡',
+                'warning': '⚠️',
+                'error': '❌',
+                'critical': '🚨',
+                'success': '✅',
+                'decision': '🔄',
+                'analysis': '📊',
+                'prediction': '🔮',
+                'recommendation': '📝',
+                'alert': '🚨'
+            };
+            const icon = iconMap[type] || '📝';
+            
             entry.innerHTML = `
-                <div>
-                    <div class="log-timestamp">${timestamp || now}</div>
-                    <div class="log-message">${message}</div>
+                <div class="log-header">
+                    <div class="log-timestamp">${formattedTime}</div>
+                    <div class="log-metadata">
+                        <span class="log-type type-${type.toLowerCase()}">${icon} ${type.toUpperCase()}</span>
+                        <span class="log-category category-${category.toLowerCase()}">${category.toUpperCase()}</span>
+                    </div>
                 </div>
-                <div class="log-type">${type.toUpperCase()}</div>
+                <div class="log-message">${trainInfoHtml}${message}</div>
+                ${detailsHtml}
             `;
             
-            // Add to beginning of log
+            // Make entries with details expandable
+            if (details) {
+                const detailsContainer = entry.querySelector('.ai-details-container');
+                if (detailsContainer) {
+                    detailsContainer.classList.add('collapsible');
+                    detailsContainer.style.display = 'none';
+                    
+                    const messageElement = entry.querySelector('.log-message');
+                    messageElement.classList.add('has-details');
+                    messageElement.innerHTML += ' <span class="details-toggle">▾ Show details</span>';
+                    
+                    messageElement.addEventListener('click', (e) => {
+                        const isToggle = e.target.classList.contains('details-toggle');
+                        const toggle = messageElement.querySelector('.details-toggle');
+                        
+                        if (isToggle || e.target === messageElement) {
+                            const isHidden = detailsContainer.style.display === 'none';
+                            detailsContainer.style.display = isHidden ? 'block' : 'none';
+                            toggle.textContent = isHidden ? '▴ Hide details' : '▾ Show details';
+                        }
+                    });
+                }
+            }
+            
+            // Add to beginning of log with animation
             logContainer.insertBefore(entry, logContainer.firstChild);
+            
+            // Trigger animation after insertion
+            setTimeout(() => {
+                entry.classList.remove('log-entry-new');
+                entry.classList.add('log-entry-visible');
+            }, 10);
             
             // Keep only last 100 entries
             const entries = logContainer.querySelectorAll('.log-entry');

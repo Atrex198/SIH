@@ -1,3 +1,4 @@
 # Exclude virtual environment and Python cache only
 venv/
 __pycache__/
+.python-version
